@@ -1,5 +1,7 @@
 # Test fixtures
-test/
+/test/
+/data_projects/test/cache/
+/data_projects/test/logs/
 
 # Project data
 data_projects/cancer/
