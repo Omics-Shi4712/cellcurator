@@ -39,7 +39,7 @@ DEFAULT_TEST_SAMPLES: dict[str, list[tuple[str, str]]] = {
         ("GSE138433", "GSM4107900"),
         ("GSE138433", "GSM4107901"),
     ],
-    "TarLoader": [
+    "TarZipLoader": [
         ("GSE140312", "GSM4159164"),
         ("GSE140312", "GSM4159165"),
         ("GSE143317", "GSM4257051"),

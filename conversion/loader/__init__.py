@@ -4,7 +4,8 @@ from loader.gsm_job import GSMJob
 from loader.loader import Loader
 from loader.dense_loader import DenseLoader
 from loader.h5ad_loader import H5adLoader
-from loader.tar_loader import TarLoader
+from loader.loom_loader import LoomLoader
+from loader.tar_zip_loader import TarZipLoader
 from loader.tenX_loader import TenXLoader
 
 __all__ = [
@@ -13,5 +14,6 @@ __all__ = [
     "TenXLoader",
     "DenseLoader",
     "H5adLoader",
-    "TarLoader",
+    "LoomLoader",
+    "TarZipLoader",
 ]

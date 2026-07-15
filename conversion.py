@@ -28,6 +28,7 @@ Examples
 
   # Also convert GSE-level (series-wide) file groups:
   python conversion.py --input /data/downloads --output /data/h5ad --keep-gse-level
+  python conversion.py --input /data/downloads --output /data/h5ad --skip-gse-tar
 """
 
 import argparse
@@ -129,6 +130,12 @@ def parse_args() -> argparse.Namespace:
             "supplementary files). Off by default — only per-GSM data is kept."
         ),
     )
+    p.add_argument(
+        "--skip-gse-tar",
+        action="store_true",
+        default=False,
+        help="Skip extracting GSE*_RAW.tar bundles. Off by default — extract them."
+    )
 
     # ── Output control ────────────────────────────────────────────────────────
     p.add_argument(
@@ -201,6 +208,7 @@ def run(args: argparse.Namespace) -> None:
         input_dir,
         suppl_links=suppl_links,
         skip_gse_level=not args.keep_gse_level,
+        skip_gse_tar=args.skip_gse_tar,
     )
     # # Curated (gse_id, gsm_id) samples to always include, regardless of the
     # # random draw below.

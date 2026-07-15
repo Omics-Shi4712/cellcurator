@@ -58,8 +58,6 @@ conda run -n cellcurator python conversion.py \
 
 Writes `<h5ad_root>/<GSE>/<GSM>.h5ad`.
 
-> **Note:** `conversion.py` currently caps runs at ~100 jobs (random sample + pinned set). Remove the sampling block for full runs.
-
 ## Project Layout
 
 ```

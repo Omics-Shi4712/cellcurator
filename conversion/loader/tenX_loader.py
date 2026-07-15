@@ -20,6 +20,11 @@ _HEADER_TOKENS = {
 _BARCODE_RE = re.compile(r"^[ACGT]{6,}([.\-]\d+)*$", re.IGNORECASE)
 _GENE_RE = re.compile(r"^[A-Za-z0-9][\w.\-:]*$")
 
+# Filename-role patterns: keyword followed by any suffix, ending in .tsv[.gz]
+_BARCODES_FILE_RE = re.compile(r"barcodes?.*\.tsv(\.gz)?$|barcode_metadata", re.IGNORECASE)
+_FEATURES_FILE_RE = re.compile(r"features?.*\.tsv(\.gz)?$", re.IGNORECASE)
+_GENES_FILE_RE    = re.compile(r"genes\.tsv(\.gz)?$", re.IGNORECASE)
+
 
 def _looks_like_data(field: str, kind: str) -> bool:
     """True if *field* (first column of a row) looks like real data, not a header."""
@@ -114,11 +119,11 @@ class TenXLoader(Loader):
 
         def _std(f: str) -> str | None:
             gz = ".gz" if f.endswith(".gz") else ""
-            if "barcodes.tsv" in f or "barcode_metadata" in f:
+            if _BARCODES_FILE_RE.search(f):
                 return "barcodes.tsv" + gz
-            if "genes.tsv" in f:
+            if _GENES_FILE_RE.search(f):
                 return "genes.tsv" + gz
-            if "features.tsv" in f:
+            if _FEATURES_FILE_RE.search(f):
                 # if content is 2-col, will be treated as legacy and written as genes.tsv
                 return "features.tsv" + gz
             if f.endswith((".mtx.gz", ".mtx")):
@@ -138,18 +143,16 @@ class TenXLoader(Loader):
                 first = fh.readline()
             return first.count("\t") < 2
 
-        gene_file = next((f for f in files if "genes.tsv" in f or "features.tsv" in f), None)
-        barcode_file = next(
-            (f for f in files if "barcodes.tsv" in f or "barcode_metadata" in f), None
-        )
+        gene_file = next((f for f in files if _GENES_FILE_RE.search(f) or _FEATURES_FILE_RE.search(f)), None)
+        barcode_file = next((f for f in files if _BARCODES_FILE_RE.search(f)), None)
         # Real legacy v2 only when the file is literally named genes.tsv.
-        is_v2 = any("genes.tsv" in f for f in files)
+        is_v2 = any(_GENES_FILE_RE.search(f) for f in files)
         # A 2-column features.tsv is v3-mislabeled: pad it to 3 cols (keep v3) instead
         # of demoting to legacy. Third column = feature_type, value "Gene Expression".
         pad_features = (
             not is_v2
             and gene_file is not None
-            and "features.tsv" in gene_file
+            and _FEATURES_FILE_RE.search(gene_file)
             and _is_two_col(gene_file)
         )
 
@@ -171,7 +174,7 @@ class TenXLoader(Loader):
             or gene_header > 0
             or barcode_header > 0
             or barcode_multicol
-            or (barcode_file is not None and "barcodes.tsv" not in barcode_file)
+            or (barcode_file is not None and barcode_file not in ("barcodes.tsv", "barcodes.tsv.gz"))
         )
 
         if all(f == _std(f) for f in files) and not needs_normalize:

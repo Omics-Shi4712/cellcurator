@@ -7,6 +7,7 @@ from __future__ import annotations
 import csv
 import re
 import sys
+import tarfile
 import time
 from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor, as_completed
@@ -32,6 +33,53 @@ SKIP_NAME_PATTERNS = tuple(p.lower() for p in getattr(settings, "SKIP_NAME_PATTE
 
 # Leading GSM/GSE accession used as the grouping prefix (one sample per group)
 ACCESSION_RE = re.compile(r"^(GS[EM]\d+)", re.IGNORECASE)
+
+# GEO series-level archive bundling all per-GSM supplementary files, e.g.
+# GSE123456_RAW.tar. Extracted in place before scanning so the inner GSM files
+# become visible to group_files().
+RAW_TAR_RE = re.compile(r"^GSE\d+_RAW\.tar$", re.IGNORECASE)
+
+# Marker dropped after a RAW tar is fully extracted, so re-runs skip extraction.
+# Hidden (leading dot) so it is excluded by the scan's hidden-file filter.
+EXTRACT_MARKER = ".raw_tar_extracted"
+
+
+def _is_within(base: Path, target: Path) -> bool:
+    """Return True if target resolves to a path inside base (no traversal)."""
+    try:
+        target.resolve().relative_to(base.resolve())
+        return True
+    except ValueError:
+        return False
+
+
+def extract_raw_tars(subdir: Path) -> None:
+    """Extract any GSE*_RAW.tar archives in a GSE directory, in place.
+
+    Each archive's members are extracted directly into ``subdir`` so the
+    per-GSM supplementary files inside become visible to the normal file scan.
+    Extraction is idempotent: after a tar is fully extracted an
+    ``<tar>.raw_tar_extracted`` marker is written and the archive is skipped on
+    later runs. Members with unsafe paths (absolute or ``..`` traversal) are
+    skipped defensively.
+
+    Args:
+        subdir: A single GSE directory that may contain one or more RAW tars.
+    """
+    for tar_path in sorted(subdir.iterdir()):
+        if not tar_path.is_file() or not RAW_TAR_RE.match(tar_path.name):
+            continue
+        marker = subdir / (EXTRACT_MARKER + "." + tar_path.name)
+        if marker.exists():
+            continue
+        with tarfile.open(tar_path) as tar:
+            safe = [m for m in tar.getmembers() if _is_within(subdir, subdir / m.name)]
+            skipped = len(tar.getmembers()) - len(safe)
+            if skipped:
+                print(f"Warning: {subdir.name}/{tar_path.name} — skip {skipped} unsafe member(s)")
+            tar.extractall(subdir, members=safe)
+        marker.write_text("")
+        print(f"Extracted {subdir.name}/{tar_path.name} ({len(safe)} members)")
 
 
 def load_expected_gsms(suppl_links: str | Path | None) -> dict[str, set[str]]:
@@ -66,6 +114,7 @@ def load_expected_gsms(suppl_links: str | Path | None) -> dict[str, set[str]]:
 def scan_gse_files(
     input_dir: str | Path,
     suppl_links: str | Path | None = None,
+    skip_gse_tar: bool = True,
 ) -> dict[str, list[str]]:
     """Scan GSE subdirectories under input_dir and return their data files.
 
@@ -97,10 +146,18 @@ def scan_gse_files(
             print(f"Warning: skip {subdir.name} — download incomplete (no DOWNLOAD_COMPLETE)")
             continue
 
+        # Extract any GSE*_RAW.tar bundles in place so the per-GSM files inside
+        # are visible to the scan below (idempotent via .raw_tar_extracted marker).
+        if not skip_gse_tar:
+            extract_raw_tars(subdir)
+
         files = sorted(
             f.name
             for f in subdir.iterdir()
-            if f.is_file() and f.name not in SKIP_FILES and not f.name.startswith(".")
+            if f.is_file()
+            and f.name not in SKIP_FILES
+            and not f.name.startswith(".")
+            and not RAW_TAR_RE.match(f.name)
         )
         result[subdir.name] = files
 
@@ -170,6 +227,7 @@ def build_jobs(
     input_dir: str | Path,
     suppl_links: str | Path | None = None,
     skip_gse_level: bool = True,
+    skip_gse_tar: bool = True,
 ) -> list["GSMJob"]:
     """Scan *input_dir*, group files per sample, and build one GSMJob each.
 
@@ -190,7 +248,7 @@ def build_jobs(
     from loader import GSMJob
 
     root = Path(input_dir)
-    gse_files = scan_gse_files(root, suppl_links)
+    gse_files = scan_gse_files(root, suppl_links, skip_gse_tar)
 
     jobs: list[GSMJob] = []
     for gse_id, files in gse_files.items():
@@ -292,7 +350,7 @@ if __name__ == "__main__":
             ("GSE138433", "GSM4107900"),
             ("GSE138433", "GSM4107901"),
         ],
-        "TarLoader": [
+        "TarZipLoader": [
             ("GSE140312", "GSM4159164"),
             ("GSE140312", "GSM4159165"),
             ("GSE143317", "GSM4257051"),

@@ -67,6 +67,7 @@ SKIP_SUFFIXES: dict[str, str] = {
 #### NOTE: keep patterns specific — e.g. avoid a bare "metadata", which would
 #### also drop 10x "barcode_metadata.tsv" (a legitimate barcodes file).
 SKIP_NAME_PATTERNS: dict[str, str] = {
+    ".bad.":             "Downloader quarantine/retry artifact — not input data",
     "contig_annotations": "10x VDJ/TCR/BCR contig annotations — not expression",
     "filtered_contig":    "10x VDJ filtered contigs — not expression",
     "clonotype":          "10x VDJ clonotypes — not expression",
