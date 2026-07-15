@@ -26,22 +26,16 @@ MODEL_ALIASES = {
 }
 
 LLM_PROVIDERS = {
-    "qianwen": {
-        "sdk": "openai",
-        "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
-        "api_key": "sk-173d910f51844372a53b9f7ec13f18a9",
-        "default_model": "qwen-plus",
-    },
     "chatgpt": {
         "sdk": "openai",
         "base_url": "https://yunwu.ai/v1",
-        "api_key": "sk-EP30TOl3ZOs9sM2AXHMXNBWUOKLEOqsdtiRVZbVxESewokv4",
+        "api_key": "",
         "default_model": "gpt-5.4",
     },
     "anthropic": {
         "sdk": "anthropic",
         "base_url": "https://yunwu.ai",
-        "api_key": "sk-BBUdhWFmgQOhJcGoo8O991nO0tUozpaXhDHGwbWmOlvc3CE9",
+        "api_key": "",
         "default_model": MODEL_ALIASES["haiku"],
     },
 }
