@@ -1,0 +1,450 @@
+2026-06-15 17:36:16 DEBUG    PMID 41330999 -> (none)
+2026-06-15 17:36:16 DEBUG    PMID 40250076 -> (none)
+2026-06-15 17:36:17 WARNING  PMID 41285842: error: 429 Client Error: Too Many Requests for url: https://eutils.ncbi.nlm.nih.gov/entrez/eutils/elink.fcgi?dbfrom=pubmed&db=gds&id=41285842&retmode=json, attempt 1/3
+2026-06-15 17:36:17 WARNING  PMID 41094022: error: 429 Client Error: Too Many Requests for url: https://eutils.ncbi.nlm.nih.gov/entrez/eutils/elink.fcgi?dbfrom=pubmed&db=gds&id=41094022&retmode=json, attempt 1/3
+2026-06-15 17:36:19 DEBUG    PMID 38753488 -> (none)
+2026-06-15 17:36:20 DEBUG    PMID 41087654 -> (none)
+2026-06-15 17:36:20 DEBUG    PMID 41285842 -> (none)
+2026-06-15 17:36:21 DEBUG    PMID 41094022 -> (none)
+2026-06-15 17:36:21 DEBUG    PMID 40646181 -> (none)
+2026-06-15 17:36:21 DEBUG    PMID 40436981 -> (none)
+2026-06-15 17:36:22 DEBUG    PMID 40450069 -> (none)
+2026-06-15 17:36:22 WARNING  PMID 40055377: error: 429 Client Error: Too Many Requests for url: https://eutils.ncbi.nlm.nih.gov/entrez/eutils/elink.fcgi?dbfrom=pubmed&db=gds&id=40055377&retmode=json, attempt 1/3
+2026-06-15 17:36:22 DEBUG    PMID 40175565 -> (none)
+2026-06-15 17:36:23 DEBUG    PMID 39955305 -> (none)
+2026-06-15 17:36:24 DEBUG    PMID 39953119 -> (none)
+2026-06-15 17:36:25 DEBUG    PMID 39814999 -> (none)
+2026-06-15 17:36:25 DEBUG    PMID 38632387 -> (none)
+2026-06-15 17:36:25 WARNING  PMID 40055377: error: Invalid control character at: line 1 column 86 (char 85), attempt 2/3
+2026-06-15 17:36:26 DEBUG    PMID 37553438 -> (none)
+2026-06-15 17:36:26 DEBUG    PMID 38355636 -> (none)
+2026-06-15 17:36:27 DEBUG    PMID 37542061 -> (none)
+2026-06-15 17:36:27 DEBUG    PMID 36781976 -> (none)
+2026-06-15 17:36:27 DEBUG    PMID 39843468 -> (none)
+2026-06-15 17:36:28 DEBUG    PMID 39353975 -> (none)
+2026-06-15 17:36:28 DEBUG    PMID 36973297 -> (none)
+2026-06-15 17:36:29 DEBUG    PMID 40781032 -> (none)
+2026-06-15 17:36:29 DEBUG    PMID 37807645 -> (none)
+2026-06-15 17:36:30 WARNING  PMID 37725654: error: 429 Client Error: Too Many Requests for url: https://eutils.ncbi.nlm.nih.gov/entrez/eutils/elink.fcgi?dbfrom=pubmed&db=gds&id=37725654&retmode=json, attempt 1/3
+2026-06-15 17:36:30 WARNING  PMID 41264244: error: Invalid control character at: line 1 column 86 (char 85), attempt 1/3
+2026-06-15 17:36:30 DEBUG    PMID 40055377 -> (none)
+2026-06-15 17:36:31 DEBUG    PMID 41171828 -> (none)
+2026-06-15 17:36:32 DEBUG    PMID 41124151 -> (none)
+2026-06-15 17:36:33 DEBUG    PMID 37725654 -> (none)
+2026-06-15 17:36:33 DEBUG    PMID 39729479 -> (none)
+2026-06-15 17:36:33 DEBUG    PMID 41264244 -> (none)
+2026-06-15 17:36:34 DEBUG    PMID 38635528 -> (none)
+2026-06-15 17:36:34 DEBUG    PMID 39418248 -> (none)
+2026-06-15 17:36:34 DEBUG    PMID 38227591 -> (none)
+2026-06-15 17:36:35 WARNING  PMID 40504770: error: 429 Client Error: Too Many Requests for url: https://eutils.ncbi.nlm.nih.gov/entrez/eutils/elink.fcgi?dbfrom=pubmed&db=gds&id=40504770&retmode=json, attempt 1/3
+2026-06-15 17:36:35 DEBUG    PMID 41477977 -> (none)
+2026-06-15 17:36:35 DEBUG    PMID 41394417 -> (none)
+2026-06-15 17:36:36 DEBUG    PMID 39465162 -> (none)
+2026-06-15 17:36:36 DEBUG    PMID 41240117 -> (none)
+2026-06-15 17:36:37 DEBUG    PMID 39471526 -> (none)
+2026-06-15 17:36:37 DEBUG    PMID 40504770 -> (none)
+2026-06-15 17:36:37 DEBUG    PMID 37475874 -> (none)
+2026-06-15 17:36:38 WARNING  PMID 41131107: error: 429 Client Error: Too Many Requests for url: https://eutils.ncbi.nlm.nih.gov/entrez/eutils/elink.fcgi?dbfrom=pubmed&db=gds&id=41131107&retmode=json, attempt 1/3
+2026-06-15 17:36:38 WARNING  PMID 36811020: error: Invalid control character at: line 1 column 86 (char 85), attempt 1/3
+2026-06-15 17:36:39 DEBUG    PMID 37744272 -> (none)
+2026-06-15 17:36:40 DEBUG    PMID 40319142 -> (none)
+2026-06-15 17:36:41 DEBUG    PMID 38555278 -> (none)
+2026-06-15 17:36:41 DEBUG    PMID 41131107 -> (none)
+2026-06-15 17:36:41 DEBUG    PMID 36811020 -> (none)
+2026-06-15 17:36:42 WARNING  PMID 39797728: error: 429 Client Error: Too Many Requests for url: https://eutils.ncbi.nlm.nih.gov/entrez/eutils/elink.fcgi?dbfrom=pubmed&db=gds&id=39797728&retmode=json, attempt 1/3
+2026-06-15 17:36:42 DEBUG    PMID 36629274 -> (none)
+2026-06-15 17:36:42 DEBUG    PMID 36744437 -> (none)
+2026-06-15 17:36:43 WARNING  PMID 36321662: error: Invalid control character at: line 1 column 86 (char 85), attempt 1/3
+2026-06-15 17:36:43 DEBUG    PMID 36300619 -> (none)
+2026-06-15 17:36:44 WARNING  PMID 38561568: error: Invalid control character at: line 1 column 86 (char 85), attempt 1/3
+2026-06-15 17:36:45 DEBUG    PMID 39797728 -> (none)
+2026-06-15 17:36:46 DEBUG    PMID 36321662 -> (none)
+2026-06-15 17:36:46 DEBUG    PMID 38491247 -> (none)
+2026-06-15 17:36:47 DEBUG    PMID 39454432 -> (none)
+2026-06-15 17:36:47 DEBUG    PMID 38561568 -> (none)
+2026-06-15 17:36:47 DEBUG    PMID 40358685 -> (none)
+2026-06-15 17:36:47 WARNING  PMID 39567783: error: 429 Client Error: Too Many Requests for url: https://eutils.ncbi.nlm.nih.gov/entrez/eutils/elink.fcgi?dbfrom=pubmed&db=gds&id=39567783&retmode=json, attempt 1/3
+2026-06-15 17:36:48 DEBUG    PMID 39478225 -> (none)
+2026-06-15 17:36:48 WARNING  PMID 38081297: error: Invalid control character at: line 1 column 86 (char 85), attempt 1/3
+2026-06-15 17:36:49 DEBUG    PMID 37286600 -> (none)
+2026-06-15 17:36:50 DEBUG    PMID 37258682 -> (none)
+2026-06-15 17:36:50 DEBUG    PMID 39567783 -> (none)
+2026-06-15 17:36:51 DEBUG    PMID 39753773 -> (none)
+2026-06-15 17:36:51 WARNING  PMID 39747597: error: 429 Client Error: Too Many Requests for url: https://eutils.ncbi.nlm.nih.gov/entrez/eutils/elink.fcgi?dbfrom=pubmed&db=gds&id=39747597&retmode=json, attempt 1/3
+2026-06-15 17:36:51 DEBUG    PMID 38081297 -> (none)
+2026-06-15 17:36:52 DEBUG    PMID 41038850 -> (none)
+2026-06-15 17:36:52 WARNING  PMID 37945584: error: Invalid control character at: line 1 column 86 (char 85), attempt 1/3
+2026-06-15 17:36:53 DEBUG    PMID 37696831 -> (none)
+2026-06-15 17:36:54 DEBUG    PMID 37573313 -> (none)
+2026-06-15 17:36:54 DEBUG    PMID 39747597 -> (none)
+2026-06-15 17:36:54 DEBUG    PMID 36841879 -> (none)
+2026-06-15 17:36:55 DEBUG    PMID 38454173 -> (none)
+2026-06-15 17:36:55 DEBUG    PMID 37945584 -> (none)
+2026-06-15 17:36:55 WARNING  PMID 40018995: error: 429 Client Error: Too Many Requests for url: https://eutils.ncbi.nlm.nih.gov/entrez/eutils/elink.fcgi?dbfrom=pubmed&db=gds&id=40018995&retmode=json, attempt 1/3
+2026-06-15 17:36:56 DEBUG    PMID 38516783 -> (none)
+2026-06-15 17:36:56 DEBUG    PMID 39675427 -> (none)
+2026-06-15 17:36:56 DEBUG    PMID 38972356 -> (none)
+2026-06-15 17:36:57 DEBUG    PMID 38605399 -> (none)
+2026-06-15 17:36:57 DEBUG    PMID 41960682 -> (none)
+2026-06-15 17:36:58 DEBUG    PMID 41028272 -> (none)
+2026-06-15 17:36:58 WARNING  PMID 40018995: error: Invalid control character at: line 1 column 86 (char 85), attempt 2/3
+2026-06-15 17:36:58 DEBUG    PMID 40683686 -> (none)
+2026-06-15 17:36:58 WARNING  PMID 41253222: error: 429 Client Error: Too Many Requests for url: https://eutils.ncbi.nlm.nih.gov/entrez/eutils/elink.fcgi?dbfrom=pubmed&db=gds&id=41253222&retmode=json, attempt 1/3
+2026-06-15 17:36:59 DEBUG    PMID 41366959 -> (none)
+2026-06-15 17:37:00 DEBUG    PMID 41327651 -> (none)
+2026-06-15 17:37:01 DEBUG    PMID 38489743 -> (none)
+2026-06-15 17:37:01 DEBUG    PMID 41253222 -> (none)
+2026-06-15 17:37:02 DEBUG    PMID 38115318 -> (none)
+2026-06-15 17:37:02 WARNING  PMID 37713821: error: Invalid control character at: line 1 column 86 (char 85), attempt 1/3
+2026-06-15 17:37:02 DEBUG    PMID 36595859 -> (none)
+2026-06-15 17:37:03 DEBUG    PMID 40018995 -> (none)
+2026-06-15 17:37:04 DEBUG    PMID 37292257 -> (none)
+2026-06-15 17:37:04 DEBUG    PMID 37144238 -> (none)
+2026-06-15 17:37:04 DEBUG    PMID 40884604 -> (none)
+2026-06-15 17:37:05 DEBUG    PMID 37713821 -> (none)
+2026-06-15 17:37:05 WARNING  PMID 40898906: error: 429 Client Error: Too Many Requests for url: https://eutils.ncbi.nlm.nih.gov/entrez/eutils/elink.fcgi?dbfrom=pubmed&db=gds&id=40898906&retmode=json, attempt 1/3
+2026-06-15 17:37:05 DEBUG    PMID 40690087 -> (none)
+2026-06-15 17:37:06 DEBUG    PMID 41034982 -> (none)
+2026-06-15 17:37:06 DEBUG    PMID 40665360 -> (none)
+2026-06-15 17:37:07 DEBUG    PMID 39871369 -> (none)
+2026-06-15 17:37:07 DEBUG    PMID 39844299 -> (none)
+2026-06-15 17:37:07 DEBUG    PMID 39363164 -> (none)
+2026-06-15 17:37:08 DEBUG    PMID 39135062 -> (none)
+2026-06-15 17:37:08 DEBUG    PMID 40898906 -> (none)
+2026-06-15 17:37:08 DEBUG    PMID 38311726 -> (none)
+2026-06-15 17:37:08 WARNING  PMID 36973787: error: 429 Client Error: Too Many Requests for url: https://eutils.ncbi.nlm.nih.gov/entrez/eutils/elink.fcgi?dbfrom=pubmed&db=gds&id=36973787&retmode=json, attempt 1/3
+2026-06-15 17:37:09 DEBUG    PMID 37458958 -> (none)
+2026-06-15 17:37:09 DEBUG    PMID 38627854 -> (none)
+2026-06-15 17:37:10 WARNING  PMID 36642706: error: Invalid control character at: line 1 column 86 (char 85), attempt 1/3
+2026-06-15 17:37:10 DEBUG    PMID 39636551 -> (none)
+2026-06-15 17:37:11 DEBUG    PMID 41035023 -> (none)
+2026-06-15 17:37:11 DEBUG    PMID 36973787 -> (none)
+2026-06-15 17:37:12 DEBUG    PMID 38167034 -> (none)
+2026-06-15 17:37:12 DEBUG    PMID 39344350 -> (none)
+2026-06-15 17:37:13 WARNING  PMID 36718830: error: 429 Client Error: Too Many Requests for url: https://eutils.ncbi.nlm.nih.gov/entrez/eutils/elink.fcgi?dbfrom=pubmed&db=gds&id=36718830&retmode=json, attempt 1/3
+2026-06-15 17:37:13 WARNING  PMID 41290257: error: 429 Client Error: Too Many Requests for url: https://eutils.ncbi.nlm.nih.gov/entrez/eutils/elink.fcgi?dbfrom=pubmed&db=gds&id=41290257&retmode=json, attempt 1/3
+2026-06-15 17:37:13 DEBUG    PMID 36642706 -> (none)
+2026-06-15 17:37:14 DEBUG    PMID 38688579 -> (none)
+2026-06-15 17:37:14 DEBUG    PMID 37586769 -> (none)
+2026-06-15 17:37:15 DEBUG    PMID 38735760 -> (none)
+2026-06-15 17:37:15 DEBUG    PMID 36718830 -> (none)
+2026-06-15 17:37:16 WARNING  PMID 38391150: error: 429 Client Error: Too Many Requests for url: https://eutils.ncbi.nlm.nih.gov/entrez/eutils/elink.fcgi?dbfrom=pubmed&db=gds&id=38391150&retmode=json, attempt 1/3
+2026-06-15 17:37:16 WARNING  PMID 41290257: error: Invalid control character at: line 1 column 86 (char 85), attempt 2/3
+2026-06-15 17:37:17 DEBUG    PMID 40624675 -> (none)
+2026-06-15 17:37:18 DEBUG    PMID 40616092 -> (none)
+2026-06-15 17:37:19 DEBUG    PMID 37803464 -> (none)
+2026-06-15 17:37:20 DEBUG    PMID 38391150 -> (none)
+2026-06-15 17:37:20 DEBUG    PMID 37357444 -> (none)
+2026-06-15 17:37:21 DEBUG    PMID 40635123 -> (none)
+2026-06-15 17:37:21 DEBUG    PMID 41290257 -> (none)
+2026-06-15 17:37:21 DEBUG    PMID 38214142 -> (none)
+2026-06-15 17:37:21 WARNING  PMID 38501838: error: 429 Client Error: Too Many Requests for url: https://eutils.ncbi.nlm.nih.gov/entrez/eutils/elink.fcgi?dbfrom=pubmed&db=gds&id=38501838&retmode=json, attempt 1/3
+2026-06-15 17:37:22 DEBUG    PMID 38393307 -> (none)
+2026-06-15 17:37:22 DEBUG    PMID 39400959 -> (none)
+2026-06-15 17:37:23 DEBUG    PMID 37466793 -> (none)
+2026-06-15 17:37:23 DEBUG    PMID 37247080 -> (none)
+2026-06-15 17:37:23 DEBUG    PMID 39119913 -> (none)
+2026-06-15 17:37:23 WARNING  PMID 40932376: error: 429 Client Error: Too Many Requests for url: https://eutils.ncbi.nlm.nih.gov/entrez/eutils/elink.fcgi?dbfrom=pubmed&db=gds&id=40932376&retmode=json, attempt 1/3
+2026-06-15 17:37:24 DEBUG    PMID 38501838 -> (none)
+2026-06-15 17:37:25 DEBUG    PMID 40899849 -> (none)
+2026-06-15 17:37:25 WARNING  PMID 40607924: error: Invalid control character at: line 1 column 86 (char 85), attempt 1/3
+2026-06-15 17:37:26 WARNING  PMID 40943497: error: Invalid control character at: line 1 column 86 (char 85), attempt 1/3
+2026-06-15 17:37:26 DEBUG    PMID 40932376 -> (none)
+2026-06-15 17:37:27 DEBUG    PMID 40806640 -> (none)
+2026-06-15 17:37:28 DEBUG    PMID 40362602 -> (none)
+2026-06-15 17:37:28 DEBUG    PMID 40607924 -> (none)
+2026-06-15 17:37:29 WARNING  PMID 40243557: error: 429 Client Error: Too Many Requests for url: https://eutils.ncbi.nlm.nih.gov/entrez/eutils/elink.fcgi?dbfrom=pubmed&db=gds&id=40243557&retmode=json, attempt 1/3
+2026-06-15 17:37:29 DEBUG    PMID 40141028 -> (none)
+2026-06-15 17:37:30 DEBUG    PMID 40943497 -> (none)
+2026-06-15 17:37:30 DEBUG    PMID 40076502 -> (none)
+2026-06-15 17:37:31 DEBUG    PMID 40076844 -> (none)
+2026-06-15 17:37:31 DEBUG    PMID 40243557 -> (none)
+2026-06-15 17:37:32 DEBUG    PMID 39769466 -> (none)
+2026-06-15 17:37:32 DEBUG    PMID 39941131 -> (none)
+2026-06-15 17:37:32 WARNING  PMID 39684755: error: 429 Client Error: Too Many Requests for url: https://eutils.ncbi.nlm.nih.gov/entrez/eutils/elink.fcgi?dbfrom=pubmed&db=gds&id=39684755&retmode=json, attempt 1/3
+2026-06-15 17:37:32 DEBUG    PMID 39273185 -> (none)
+2026-06-15 17:37:33 DEBUG    PMID 38396677 -> (none)
+2026-06-15 17:37:33 DEBUG    PMID 38255993 -> (none)
+2026-06-15 17:37:33 DEBUG    PMID 37686146 -> (none)
+2026-06-15 17:37:34 DEBUG    PMID 37686016 -> (none)
+2026-06-15 17:37:35 DEBUG    PMID 37240436 -> (none)
+2026-06-15 17:37:35 DEBUG    PMID 39684755 -> (none)
+2026-06-15 17:37:36 DEBUG    PMID 36555339 -> (none)
+2026-06-15 17:37:36 WARNING  PMID 40520886: error: Invalid control character at: line 1 column 86 (char 85), attempt 1/3
+2026-06-15 17:37:37 DEBUG    PMID 37445796 -> (none)
+2026-06-15 17:37:37 DEBUG    PMID 40386054 -> (none)
+2026-06-15 17:37:38 DEBUG    PMID 40176414 -> (none)
+2026-06-15 17:37:38 DEBUG    PMID 37334524 -> (none)
+2026-06-15 17:37:38 DEBUG    PMID 38646803 -> (none)
+2026-06-15 17:37:39 WARNING  PMID 40383330: error: 429 Client Error: Too Many Requests for url: https://eutils.ncbi.nlm.nih.gov/entrez/eutils/elink.fcgi?dbfrom=pubmed&db=gds&id=40383330&retmode=json, attempt 1/3
+2026-06-15 17:37:40 DEBUG    PMID 40520886 -> (none)
+2026-06-15 17:37:40 DEBUG    PMID 40683486 -> (none)
+2026-06-15 17:37:41 DEBUG    PMID 38728882 -> (none)
+2026-06-15 17:37:41 DEBUG    PMID 39642568 -> (none)
+2026-06-15 17:37:42 DEBUG    PMID 37951201 -> (none)
+2026-06-15 17:37:42 DEBUG    PMID 40383330 -> (none)
+2026-06-15 17:37:42 DEBUG    PMID 37927254 -> (none)
+2026-06-15 17:37:42 WARNING  PMID 41294154: error: 429 Client Error: Too Many Requests for url: https://eutils.ncbi.nlm.nih.gov/entrez/eutils/elink.fcgi?dbfrom=pubmed&db=gds&id=41294154&retmode=json, attempt 1/3
+2026-06-15 17:37:43 WARNING  PMID 38941863: error: 429 Client Error: Too Many Requests for url: https://eutils.ncbi.nlm.nih.gov/entrez/eutils/elink.fcgi?dbfrom=pubmed&db=gds&id=38941863&retmode=json, attempt 1/3
+2026-06-15 17:37:43 DEBUG    PMID 39370684 -> (none)
+2026-06-15 17:37:44 DEBUG    PMID 37431788 -> (none)
+2026-06-15 17:37:44 DEBUG    PMID 42022794 -> (none)
+2026-06-15 17:37:45 DEBUG    PMID 40406545 -> (none)
+2026-06-15 17:37:46 WARNING  PMID 38941863: error: Invalid control character at: line 1 column 86 (char 85), attempt 2/3
+2026-06-15 17:37:46 DEBUG    PMID 41294154 -> (none)
+2026-06-15 17:37:46 WARNING  PMID 37944069: error: 429 Client Error: Too Many Requests for url: https://eutils.ncbi.nlm.nih.gov/entrez/eutils/elink.fcgi?dbfrom=pubmed&db=gds&id=37944069&retmode=json, attempt 1/3
+2026-06-15 17:37:46 DEBUG    PMID 40804688 -> (none)
+2026-06-15 17:37:48 DEBUG    PMID 39726033 -> (none)
+2026-06-15 17:37:49 DEBUG    PMID 37944069 -> (none)
+2026-06-15 17:37:49 DEBUG    PMID 41699363 -> (none)
+2026-06-15 17:37:50 DEBUG    PMID 37889536 -> (none)
+2026-06-15 17:37:50 DEBUG    PMID 37058121 -> (none)
+2026-06-15 17:37:50 DEBUG    PMID 38941863 -> (none)
+2026-06-15 17:37:51 WARNING  PMID 35688610: error: 429 Client Error: Too Many Requests for url: https://eutils.ncbi.nlm.nih.gov/entrez/eutils/elink.fcgi?dbfrom=pubmed&db=gds&id=35688610&retmode=json, attempt 1/3
+2026-06-15 17:37:51 WARNING  PMID 38195165: error: 429 Client Error: Too Many Requests for url: https://eutils.ncbi.nlm.nih.gov/entrez/eutils/elink.fcgi?dbfrom=pubmed&db=gds&id=38195165&retmode=json, attempt 1/3
+2026-06-15 17:37:51 DEBUG    PMID 39401181 -> (none)
+2026-06-15 17:37:52 DEBUG    PMID 38886186 -> (none)
+2026-06-15 17:37:53 DEBUG    PMID 41318446 -> (none)
+2026-06-15 17:37:54 DEBUG    PMID 38195165 -> (none)
+2026-06-15 17:37:54 WARNING  PMID 35688610: error: Invalid control character at: line 1 column 86 (char 85), attempt 2/3
+2026-06-15 17:37:54 WARNING  PMID 40814001: error: 429 Client Error: Too Many Requests for url: https://eutils.ncbi.nlm.nih.gov/entrez/eutils/elink.fcgi?dbfrom=pubmed&db=gds&id=40814001&retmode=json, attempt 1/3
+2026-06-15 17:37:55 DEBUG    PMID 40069819 -> (none)
+2026-06-15 17:37:55 DEBUG    PMID 38205232 -> (none)
+2026-06-15 17:37:56 DEBUG    PMID 39075270 -> (none)
+2026-06-15 17:37:57 DEBUG    PMID 40814001 -> (none)
+2026-06-15 17:37:57 DEBUG    PMID 39395905 -> (none)
+2026-06-15 17:37:58 DEBUG    PMID 38927691 -> (none)
+2026-06-15 17:37:58 DEBUG    PMID 40346907 -> (none)
+2026-06-15 17:37:59 DEBUG    PMID 41766003 -> (none)
+2026-06-15 17:37:59 WARNING  PMID 35688610: error: 429 Client Error: Too Many Requests for url: https://eutils.ncbi.nlm.nih.gov/entrez/eutils/elink.fcgi?dbfrom=pubmed&db=gds&id=35688610&retmode=json, attempt 3/3
+2026-06-15 17:37:59 ERROR    PMID 35688610: failed after 3 attempts
+2026-06-15 17:37:59 WARNING  PMID 38594466: error: 429 Client Error: Too Many Requests for url: https://eutils.ncbi.nlm.nih.gov/entrez/eutils/elink.fcgi?dbfrom=pubmed&db=gds&id=38594466&retmode=json, attempt 1/3
+2026-06-15 17:38:00 DEBUG    PMID 39849233 -> (none)
+2026-06-15 17:38:00 DEBUG    PMID 40643758 -> (none)
+2026-06-15 17:38:00 DEBUG    PMID 37713131 -> (none)
+2026-06-15 17:38:01 DEBUG    PMID 37526746 -> (none)
+2026-06-15 17:38:01 DEBUG    PMID 37438675 -> (none)
+2026-06-15 17:38:01 DEBUG    PMID 37264263 -> (none)
+2026-06-15 17:38:02 WARNING  PMID 38594466: error: 429 Client Error: Too Many Requests for url: https://eutils.ncbi.nlm.nih.gov/entrez/eutils/elink.fcgi?dbfrom=pubmed&db=gds&id=38594466&retmode=json, attempt 2/3
+2026-06-15 17:38:02 DEBUG    PMID 37086337 -> (none)
+2026-06-15 17:38:02 DEBUG    PMID 39014137 -> (none)
+2026-06-15 17:38:03 DEBUG    PMID 37955814 -> (none)
+2026-06-15 17:38:03 DEBUG    PMID 41789089 -> (none)
+2026-06-15 17:38:04 WARNING  PMID 41394860: error: 429 Client Error: Too Many Requests for url: https://eutils.ncbi.nlm.nih.gov/entrez/eutils/elink.fcgi?dbfrom=pubmed&db=gds&id=41394860&retmode=json, attempt 1/3
+2026-06-15 17:38:04 DEBUG    PMID 41607788 -> (none)
+2026-06-15 17:38:05 DEBUG    PMID 41357242 -> (none)
+2026-06-15 17:38:06 DEBUG    PMID 41235252 -> (none)
+2026-06-15 17:38:07 DEBUG    PMID 41394860 -> (none)
+2026-06-15 17:38:07 DEBUG    PMID 41194934 -> (none)
+2026-06-15 17:38:07 WARNING  PMID 41181126: error: 429 Client Error: Too Many Requests for url: https://eutils.ncbi.nlm.nih.gov/entrez/eutils/elink.fcgi?dbfrom=pubmed&db=gds&id=41181126&retmode=json, attempt 1/3
+2026-06-15 17:38:08 DEBUG    PMID 38594466 -> (none)
+2026-06-15 17:38:08 DEBUG    PMID 40936897 -> (none)
+2026-06-15 17:38:09 DEBUG    PMID 40918134 -> (none)
+2026-06-15 17:38:09 DEBUG    PMID 40873572 -> (none)
+2026-06-15 17:38:09 WARNING  PMID 40093000: error: Invalid control character at: line 1 column 86 (char 85), attempt 1/3
+2026-06-15 17:38:10 DEBUG    PMID 40642071 -> (none)
+2026-06-15 17:38:10 DEBUG    PMID 41181126 -> (none)
+2026-06-15 17:38:10 WARNING  PMID 39867913: error: 429 Client Error: Too Many Requests for url: https://eutils.ncbi.nlm.nih.gov/entrez/eutils/elink.fcgi?dbfrom=pubmed&db=gds&id=39867913&retmode=json, attempt 1/3
+2026-06-15 17:38:12 WARNING  PMID 39850883: error: Invalid control character at: line 1 column 86 (char 85), attempt 1/3
+2026-06-15 17:38:12 DEBUG    PMID 40093000 -> (none)
+2026-06-15 17:38:13 DEBUG    PMID 39867913 -> (none)
+2026-06-15 17:38:13 DEBUG    PMID 39676856 -> (none)
+2026-06-15 17:38:14 DEBUG    PMID 39403379 -> (none)
+2026-06-15 17:38:14 DEBUG    PMID 38774870 -> (none)
+2026-06-15 17:38:15 DEBUG    PMID 38633247 -> (none)
+2026-06-15 17:38:15 WARNING  PMID 38629071: error: 429 Client Error: Too Many Requests for url: https://eutils.ncbi.nlm.nih.gov/entrez/eutils/elink.fcgi?dbfrom=pubmed&db=gds&id=38629071&retmode=json, attempt 1/3
+2026-06-15 17:38:15 DEBUG    PMID 39850883 -> (none)
+2026-06-15 17:38:16 DEBUG    PMID 38515748 -> (none)
+2026-06-15 17:38:16 DEBUG    PMID 38239341 -> (none)
+2026-06-15 17:38:17 DEBUG    PMID 38149248 -> (none)
+2026-06-15 17:38:17 DEBUG    PMID 38022588 -> (none)
+2026-06-15 17:38:17 DEBUG    PMID 37457713 -> (none)
+2026-06-15 17:38:18 WARNING  PMID 37256127: error: 429 Client Error: Too Many Requests for url: https://eutils.ncbi.nlm.nih.gov/entrez/eutils/elink.fcgi?dbfrom=pubmed&db=gds&id=37256127&retmode=json, attempt 1/3
+2026-06-15 17:38:18 DEBUG    PMID 38629071 -> (none)
+2026-06-15 17:38:18 DEBUG    PMID 37081869 -> (none)
+2026-06-15 17:38:19 DEBUG    PMID 37006257 -> (none)
+2026-06-15 17:38:19 DEBUG    PMID 36936935 -> (none)
+2026-06-15 17:38:19 DEBUG    PMID 36776843 -> (none)
+2026-06-15 17:38:20 DEBUG    PMID 36685571 -> (none)
+2026-06-15 17:38:21 DEBUG    PMID 36569924 -> (none)
+2026-06-15 17:38:21 DEBUG    PMID 37256127 -> (none)
+2026-06-15 17:38:21 WARNING  PMID 37455906: error: 429 Client Error: Too Many Requests for url: https://eutils.ncbi.nlm.nih.gov/entrez/eutils/elink.fcgi?dbfrom=pubmed&db=gds&id=37455906&retmode=json, attempt 1/3
+2026-06-15 17:38:22 DEBUG    PMID 36843602 -> (none)
+2026-06-15 17:38:22 DEBUG    PMID 36483553 -> (none)
+2026-06-15 17:38:23 WARNING  PMID 41074434: error: Invalid control character at: line 1 column 86 (char 85), attempt 1/3
+2026-06-15 17:38:23 DEBUG    PMID 38029851 -> (none)
+2026-06-15 17:38:24 DEBUG    PMID 36511103 -> (none)
+2026-06-15 17:38:25 DEBUG    PMID 37708985 -> (none)
+2026-06-15 17:38:25 DEBUG    PMID 37455906 -> (none)
+2026-06-15 17:38:25 DEBUG    PMID 41074434 -> (none)
+2026-06-15 17:38:26 DEBUG    PMID 38970067 -> (none)
+2026-06-15 17:38:26 DEBUG    PMID 40774229 -> (none)
+2026-06-15 17:38:26 WARNING  PMID 38506564: error: 429 Client Error: Too Many Requests for url: https://eutils.ncbi.nlm.nih.gov/entrez/eutils/elink.fcgi?dbfrom=pubmed&db=gds&id=38506564&retmode=json, attempt 1/3
+2026-06-15 17:38:27 DEBUG    PMID 38133212 -> (none)
+2026-06-15 17:38:27 DEBUG    PMID 41520487 -> (none)
+2026-06-15 17:38:27 DEBUG    PMID 38295753 -> (none)
+2026-06-15 17:38:28 DEBUG    PMID 39528451 -> (none)
+2026-06-15 17:38:29 DEBUG    PMID 38183706 -> (none)
+2026-06-15 17:38:29 DEBUG    PMID 37936457 -> (none)
+2026-06-15 17:38:29 DEBUG    PMID 37263064 -> (none)
+2026-06-15 17:38:30 DEBUG    PMID 40623343 -> (none)
+2026-06-15 17:38:30 DEBUG    PMID 38278958 -> (none)
+2026-06-15 17:38:31 DEBUG    PMID 39021287 -> (none)
+2026-06-15 17:38:31 DEBUG    PMID 38506564 -> (none)
+2026-06-15 17:38:32 WARNING  PMID 36692643: error: 429 Client Error: Too Many Requests for url: https://eutils.ncbi.nlm.nih.gov/entrez/eutils/elink.fcgi?dbfrom=pubmed&db=gds&id=36692643&retmode=json, attempt 1/3
+2026-06-15 17:38:32 DEBUG    PMID 39589706 -> (none)
+2026-06-15 17:38:32 DEBUG    PMID 37194413 -> (none)
+2026-06-15 17:38:33 DEBUG    PMID 39415331 -> (none)
+2026-06-15 17:38:34 DEBUG    PMID 36650114 -> (none)
+2026-06-15 17:38:34 DEBUG    PMID 41249704 -> (none)
+2026-06-15 17:38:35 DEBUG    PMID 38131168 -> (none)
+2026-06-15 17:38:35 DEBUG    PMID 36692643 -> (none)
+2026-06-15 17:38:35 WARNING  PMID 42018044: error: 429 Client Error: Too Many Requests for url: https://eutils.ncbi.nlm.nih.gov/entrez/eutils/elink.fcgi?dbfrom=pubmed&db=gds&id=42018044&retmode=json, attempt 1/3
+2026-06-15 17:38:35 WARNING  PMID 41249682: error: Invalid control character at: line 1 column 86 (char 85), attempt 1/3
+2026-06-15 17:38:36 DEBUG    PMID 41090768 -> (none)
+2026-06-15 17:38:37 DEBUG    PMID 37190091 -> (none)
+2026-06-15 17:38:37 DEBUG    PMID 36766710 -> (none)
+2026-06-15 17:38:38 DEBUG    PMID 42018044 -> (none)
+2026-06-15 17:38:38 DEBUG    PMID 37650431 -> (none)
+2026-06-15 17:38:38 WARNING  PMID 41249682: error: 429 Client Error: Too Many Requests for url: https://eutils.ncbi.nlm.nih.gov/entrez/eutils/elink.fcgi?dbfrom=pubmed&db=gds&id=41249682&retmode=json, attempt 2/3
+2026-06-15 17:38:39 DEBUG    PMID 38336189 -> (none)
+2026-06-15 17:38:39 WARNING  PMID 41629559: error: 429 Client Error: Too Many Requests for url: https://eutils.ncbi.nlm.nih.gov/entrez/eutils/elink.fcgi?dbfrom=pubmed&db=gds&id=41629559&retmode=json, attempt 1/3
+2026-06-15 17:38:40 DEBUG    PMID 40306275 -> (none)
+2026-06-15 17:38:41 DEBUG    PMID 38754419 -> (none)
+2026-06-15 17:38:41 DEBUG    PMID 38616208 -> (none)
+2026-06-15 17:38:42 DEBUG    PMID 41629559 -> (none)
+2026-06-15 17:38:42 DEBUG    PMID 36729271 -> (none)
+2026-06-15 17:38:43 DEBUG    PMID 39122703 -> (none)
+2026-06-15 17:38:43 WARNING  PMID 36646679: error: 429 Client Error: Too Many Requests for url: https://eutils.ncbi.nlm.nih.gov/entrez/eutils/elink.fcgi?dbfrom=pubmed&db=gds&id=36646679&retmode=json, attempt 1/3
+2026-06-15 17:38:43 DEBUG    PMID 39299930 -> (none)
+2026-06-15 17:38:43 DEBUG    PMID 41249682 -> (none)
+2026-06-15 17:38:44 DEBUG    PMID 39696352 -> (none)
+2026-06-15 17:38:44 DEBUG    PMID 38447573 -> (none)
+2026-06-15 17:38:45 DEBUG    PMID 37586362 -> (none)
+2026-06-15 17:38:46 WARNING  PMID 41077998: error: Invalid control character at: line 1 column 86 (char 85), attempt 1/3
+2026-06-15 17:38:46 DEBUG    PMID 36646679 -> (none)
+2026-06-15 17:38:46 WARNING  PMID 40623412: error: 429 Client Error: Too Many Requests for url: https://eutils.ncbi.nlm.nih.gov/entrez/eutils/elink.fcgi?dbfrom=pubmed&db=gds&id=40623412&retmode=json, attempt 1/3
+2026-06-15 17:38:47 DEBUG    PMID 37591615 -> (none)
+2026-06-15 17:38:48 WARNING  PMID 36969740: error: Invalid control character at: line 1 column 86 (char 85), attempt 1/3
+2026-06-15 17:38:49 DEBUG    PMID 40623412 -> (none)
+2026-06-15 17:38:49 DEBUG    PMID 41077998 -> (none)
+2026-06-15 17:38:50 WARNING  PMID 40891683: error: 429 Client Error: Too Many Requests for url: https://eutils.ncbi.nlm.nih.gov/entrez/eutils/elink.fcgi?dbfrom=pubmed&db=gds&id=40891683&retmode=json, attempt 1/3
+2026-06-15 17:38:50 DEBUG    PMID 36459564 -> (none)
+2026-06-15 17:38:51 WARNING  PMID 40281661: error: Invalid control character at: line 1 column 86 (char 85), attempt 1/3
+2026-06-15 17:38:51 DEBUG    PMID 36969740 -> (none)
+2026-06-15 17:38:52 DEBUG    PMID 39840762 -> (none)
+2026-06-15 17:38:52 DEBUG    PMID 40891683 -> (none)
+2026-06-15 17:38:53 WARNING  PMID 41765358: error: 429 Client Error: Too Many Requests for url: https://eutils.ncbi.nlm.nih.gov/entrez/eutils/elink.fcgi?dbfrom=pubmed&db=gds&id=41765358&retmode=json, attempt 1/3
+2026-06-15 17:38:53 DEBUG    PMID 37017587 -> (none)
+2026-06-15 17:38:53 DEBUG    PMID 40281661 -> (none)
+2026-06-15 17:38:54 DEBUG    PMID 41015267 -> (none)
+2026-06-15 17:38:55 DEBUG    PMID 40482912 -> (none)
+2026-06-15 17:38:55 DEBUG    PMID 40436260 -> (none)
+2026-06-15 17:38:55 DEBUG    PMID 39159881 -> (none)
+2026-06-15 17:38:56 WARNING  PMID 41765358: error: 429 Client Error: Too Many Requests for url: https://eutils.ncbi.nlm.nih.gov/entrez/eutils/elink.fcgi?dbfrom=pubmed&db=gds&id=41765358&retmode=json, attempt 2/3
+2026-06-15 17:38:56 DEBUG    PMID 37778681 -> (none)
+2026-06-15 17:38:57 DEBUG    PMID 36990268 -> (none)
+2026-06-15 17:38:58 DEBUG    PMID 37023414 -> (none)
+2026-06-15 17:38:58 WARNING  PMID 37944578: error: Invalid control character at: line 1 column 86 (char 85), attempt 1/3
+2026-06-15 17:38:59 DEBUG    PMID 41591571 -> (none)
+2026-06-15 17:39:00 DEBUG    PMID 39708127 -> (none)
+2026-06-15 17:39:01 DEBUG    PMID 37944578 -> (none)
+2026-06-15 17:39:02 DEBUG    PMID 41765358 -> (none)
+2026-06-15 17:39:02 WARNING  PMID 39367943: error: Invalid control character at: line 1 column 86 (char 85), attempt 1/3
+2026-06-15 17:39:02 DEBUG    PMID 39093451 -> (none)
+2026-06-15 17:39:03 DEBUG    PMID 38006433 -> (none)
+2026-06-15 17:39:03 DEBUG    PMID 37010552 -> (none)
+2026-06-15 17:39:04 DEBUG    PMID 36912931 -> (none)
+2026-06-15 17:39:04 DEBUG    PMID 38877164 -> (none)
+2026-06-15 17:39:05 DEBUG    PMID 37679527 -> (none)
+2026-06-15 17:39:05 WARNING  PMID 36460803: error: 429 Client Error: Too Many Requests for url: https://eutils.ncbi.nlm.nih.gov/entrez/eutils/elink.fcgi?dbfrom=pubmed&db=gds&id=36460803&retmode=json, attempt 1/3
+2026-06-15 17:39:05 DEBUG    PMID 39367943 -> (none)
+2026-06-15 17:39:05 WARNING  PMID 39406187: error: 429 Client Error: Too Many Requests for url: https://eutils.ncbi.nlm.nih.gov/entrez/eutils/elink.fcgi?dbfrom=pubmed&db=gds&id=39406187&retmode=json, attempt 1/3
+2026-06-15 17:39:05 DEBUG    PMID 39206965 -> (none)
+2026-06-15 17:39:06 DEBUG    PMID 40735789 -> (none)
+2026-06-15 17:39:07 DEBUG    PMID 36938729 -> (none)
+2026-06-15 17:39:08 DEBUG    PMID 36460803 -> (none)
+2026-06-15 17:39:08 WARNING  PMID 39406187: error: 429 Client Error: Too Many Requests for url: https://eutils.ncbi.nlm.nih.gov/entrez/eutils/elink.fcgi?dbfrom=pubmed&db=gds&id=39406187&retmode=json, attempt 2/3
+2026-06-15 17:39:08 DEBUG    PMID 41760455 -> (none)
+2026-06-15 17:39:08 DEBUG    PMID 37122141 -> (none)
+2026-06-15 17:39:09 DEBUG    PMID 36752035 -> (none)
+2026-06-15 17:39:09 DEBUG    PMID 40253692 -> (none)
+2026-06-15 17:39:10 DEBUG    PMID 39694816 -> (none)
+2026-06-15 17:39:10 WARNING  PMID 39350339: error: Invalid control character at: line 1 column 86 (char 85), attempt 1/3
+2026-06-15 17:39:11 DEBUG    PMID 37991248 -> (none)
+2026-06-15 17:39:12 DEBUG    PMID 37279601 -> (none)
+2026-06-15 17:39:13 DEBUG    PMID 39350339 -> (none)
+2026-06-15 17:39:14 DEBUG    PMID 36585784 -> (none)
+2026-06-15 17:39:14 DEBUG    PMID 39406187 -> (none)
+2026-06-15 17:39:15 DEBUG    PMID 41038084 -> (none)
+2026-06-15 17:39:15 DEBUG    PMID 38009537 -> (none)
+2026-06-15 17:39:15 DEBUG    PMID 39548315 -> (none)
+2026-06-15 17:39:16 WARNING  PMID 37907883: error: 429 Client Error: Too Many Requests for url: https://eutils.ncbi.nlm.nih.gov/entrez/eutils/elink.fcgi?dbfrom=pubmed&db=gds&id=37907883&retmode=json, attempt 1/3
+2026-06-15 17:39:16 DEBUG    PMID 41345585 -> (none)
+2026-06-15 17:39:16 WARNING  PMID 38649804: error: Invalid control character at: line 1 column 86 (char 85), attempt 1/3
+2026-06-15 17:39:17 DEBUG    PMID 41530714 -> (none)
+2026-06-15 17:39:18 DEBUG    PMID 41139200 -> (none)
+2026-06-15 17:39:19 WARNING  PMID 37907883: error: Invalid control character at: line 1 column 86 (char 85), attempt 2/3
+2026-06-15 17:39:19 WARNING  PMID 41088097: error: Invalid control character at: line 1 column 86 (char 85), attempt 1/3
+2026-06-15 17:39:20 DEBUG    PMID 38649804 -> (none)
+2026-06-15 17:39:21 DEBUG    PMID 40312694 -> (none)
+2026-06-15 17:39:22 DEBUG    PMID 41088097 -> (none)
+2026-06-15 17:39:22 DEBUG    PMID 40205350 -> (none)
+2026-06-15 17:39:23 DEBUG    PMID 39085784 -> (none)
+2026-06-15 17:39:23 DEBUG    PMID 39849454 -> (none)
+2026-06-15 17:39:24 WARNING  PMID 37907883: error: Invalid control character at: line 1 column 86 (char 85), attempt 3/3
+2026-06-15 17:39:24 ERROR    PMID 37907883: failed after 3 attempts
+2026-06-15 17:39:24 DEBUG    PMID 38605291 -> (none)
+2026-06-15 17:39:24 WARNING  PMID 40739511: error: 429 Client Error: Too Many Requests for url: https://eutils.ncbi.nlm.nih.gov/entrez/eutils/elink.fcgi?dbfrom=pubmed&db=gds&id=40739511&retmode=json, attempt 1/3
+2026-06-15 17:39:24 DEBUG    PMID 37095455 -> (none)
+2026-06-15 17:39:25 DEBUG    PMID 40394489 -> (none)
+2026-06-15 17:39:25 WARNING  PMID 38012590: error: Invalid control character at: line 1 column 86 (char 85), attempt 1/3
+2026-06-15 17:39:26 WARNING  PMID 40924921: error: Invalid control character at: line 1 column 86 (char 85), attempt 1/3
+2026-06-15 17:39:27 DEBUG    PMID 40739511 -> (none)
+2026-06-15 17:39:28 DEBUG    PMID 38830132 -> (none)
+2026-06-15 17:39:28 DEBUG    PMID 38012590 -> (none)
+2026-06-15 17:39:29 DEBUG    PMID 40924921 -> (none)
+2026-06-15 17:39:29 WARNING  PMID 40112284: error: 429 Client Error: Too Many Requests for url: https://eutils.ncbi.nlm.nih.gov/entrez/eutils/elink.fcgi?dbfrom=pubmed&db=gds&id=40112284&retmode=json, attempt 1/3
+2026-06-15 17:39:29 DEBUG    PMID 39595571 -> (none)
+2026-06-15 17:39:30 DEBUG    PMID 39062480 -> (none)
+2026-06-15 17:39:31 DEBUG    PMID 36551283 -> (none)
+2026-06-15 17:39:32 DEBUG    PMID 40782437 -> (none)
+2026-06-15 17:39:32 DEBUG    PMID 40112284 -> (none)
+2026-06-15 17:39:32 WARNING  PMID 40954493: error: 429 Client Error: Too Many Requests for url: https://eutils.ncbi.nlm.nih.gov/entrez/eutils/elink.fcgi?dbfrom=pubmed&db=gds&id=40954493&retmode=json, attempt 1/3
+2026-06-15 17:39:32 DEBUG    PMID 40320925 -> (none)
+2026-06-15 17:39:32 DEBUG    PMID 39177724 -> (none)
+2026-06-15 17:39:33 DEBUG    PMID 39707545 -> (none)
+2026-06-15 17:39:35 DEBUG    PMID 39163479 -> (none)
+2026-06-15 17:39:35 DEBUG    PMID 39936571 -> (none)
+2026-06-15 17:39:35 DEBUG    PMID 40954493 -> (none)
+2026-06-15 17:39:36 DEBUG    PMID 37862234 -> (none)
+2026-06-15 17:39:36 DEBUG    PMID 37591405 -> (none)
+2026-06-15 17:39:36 DEBUG    PMID 36720355 -> (none)
+2026-06-15 17:39:37 WARNING  PMID 40674817: error: 429 Client Error: Too Many Requests for url: https://eutils.ncbi.nlm.nih.gov/entrez/eutils/elink.fcgi?dbfrom=pubmed&db=gds&id=40674817&retmode=json, attempt 1/3
+2026-06-15 17:39:37 DEBUG    PMID 38796363 -> (none)
+2026-06-15 17:39:37 DEBUG    PMID 38795156 -> (none)
+2026-06-15 17:39:38 DEBUG    PMID 38727936 -> (none)
+2026-06-15 17:39:38 DEBUG    PMID 39847423 -> (none)
+2026-06-15 17:39:39 DEBUG    PMID 39221762 -> (none)
+2026-06-15 17:39:39 WARNING  PMID 36527458: error: 429 Client Error: Too Many Requests for url: https://eutils.ncbi.nlm.nih.gov/entrez/eutils/elink.fcgi?dbfrom=pubmed&db=gds&id=36527458&retmode=json, attempt 1/3
+2026-06-15 17:39:40 DEBUG    PMID 40674817 -> (none)
+2026-06-15 17:39:40 DEBUG    PMID 41125957 -> (none)
+2026-06-15 17:39:41 DEBUG    PMID 39908452 -> (none)
+2026-06-15 17:39:42 DEBUG    PMID 39393421 -> (none)
+2026-06-15 17:39:42 DEBUG    PMID 41802856 -> (none)
+2026-06-15 17:39:43 DEBUG    PMID 39537209 -> (none)
+2026-06-15 17:39:43 DEBUG    PMID 39033778 -> (none)
+2026-06-15 17:39:43 DEBUG    PMID 36527458 -> (none)
+2026-06-15 17:39:44 DEBUG    PMID 38870270 -> (none)
+2026-06-15 17:39:44 WARNING  PMID 38771142: error: Invalid control character at: line 1 column 86 (char 85), attempt 1/3
+2026-06-15 17:39:44 DEBUG    PMID 38507521 -> (none)
+2026-06-15 17:39:45 DEBUG    PMID 38054820 -> (none)
+2026-06-15 17:39:46 DEBUG    PMID 37963845 -> (none)
+2026-06-15 17:39:46 DEBUG    PMID 37480572 -> (none)
+2026-06-15 17:39:46 DEBUG    PMID 41560697 -> (none)
+2026-06-15 17:39:47 WARNING  PMID 40552583: error: 429 Client Error: Too Many Requests for url: https://eutils.ncbi.nlm.nih.gov/entrez/eutils/elink.fcgi?dbfrom=pubmed&db=gds&id=40552583&retmode=json, attempt 1/3
+2026-06-15 17:39:47 DEBUG    PMID 41417633 -> (none)
+2026-06-15 17:39:47 DEBUG    PMID 38771142 -> (none)
+2026-06-15 17:39:48 DEBUG    PMID 38896792 -> (none)
+2026-06-15 17:39:48 DEBUG    PMID 36994665 -> (none)
+2026-06-15 17:39:50 DEBUG    PMID 40552583 -> (none)
