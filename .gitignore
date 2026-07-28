@@ -1,0 +1,50 @@
+# Python bytecode and test/tool caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Local Python environments
+.venv/
+venv/
+env/
+.conda/
+
+# Editors and operating systems
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*~
+
+# Runtime logs and temporary files
+*.log
+*.tmp
+*.temp
+
+# Generated output directories and matrix files
+output/
+outputs/
+downloads/
+**/.sample_info_work/
+*.h5ad
+*.loom
+*.mtx
+*.mtx.gz
+
+# Generated LLM/query caches
+**/llm_cache/
+**/family_soft/
+**/family_soft_audit/
+
+# Project-local inputs, caches, and outputs
+data_projects/
+
+# Local credentials and environment overrides
+.env
+.env.*
+!.env.example
