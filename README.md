@@ -10,18 +10,28 @@ CellCurator scCT 用于整理 GEO/PubMed 单细胞数据，包含元数据查询
 uv sync --extra test
 ```
 
-LLM 配置从仓库根目录 `.env` 或进程环境变量读取。可从 `.env.example` 开始配置：
+LLM 配置支持进程环境变量，也支持在项目 `.env` 中引用外部环境变量。推荐把真实连接信息配置在机器或部署环境中，项目 `.env` 只保存引用名：
 
 ```dotenv
-LLM_BASE_URL=https://api.example/v1
-LLM_API_KEY=
-LLM_MODEL=deepseek-v4-pro
+LLM_BASE_URL=${GLOBAL_LLM_BASE_URL}
+LLM_API_KEY=${GLOBAL_LLM_API_KEY}
+LLM_MODEL=${GLOBAL_LLM_MODEL}
 LLM_MAX_OUTPUT_TOKENS=20000
 LLM_REQUEST_TIMEOUT=180
 LLM_MAX_CONCURRENCY=12
 LLM_MAX_ATTEMPTS=2
 LLM_RETRY_DELAY_SECONDS=2
 ```
+
+例如在 macOS shell 中统一配置一次：
+
+```bash
+export GLOBAL_LLM_BASE_URL="https://api.example/v1"
+export GLOBAL_LLM_API_KEY="实际 API Key"
+export GLOBAL_LLM_MODEL="deepseek-v4-flash"
+```
+
+程序会把 `.env` 中的 `${GLOBAL_LLM_API_KEY}` 展开为对应环境变量的真实值。也可以直接在进程环境变量中设置 `LLM_API_KEY` 等字段；进程环境变量优先于 `.env`。
 
 Langfuse 为可选能力。设置 `LANGFUSE_HOST`、`LANGFUSE_PUBLIC_KEY` 和 `LANGFUSE_SECRET_KEY` 后，模型调用会写入 trace；未配置时不影响抽取。
 

@@ -3,8 +3,24 @@
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
+
+
+_ENV_REFERENCE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
+
+
+def expand_env_references(value: str, *, name: str) -> str:
+    """展开配置值中的 ``${ENV_NAME}`` 引用，并拒绝未解析的变量。"""
+    def replace(match: re.Match[str]) -> str:
+        env_name = match.group(1)
+        resolved = os.getenv(env_name)
+        if resolved is None:
+            raise ValueError(f"Missing referenced environment variable: {env_name} (from {name})")
+        return resolved
+
+    return _ENV_REFERENCE.sub(replace, value)
 
 
 def load_local_env() -> None:
@@ -57,19 +73,19 @@ def load_config() -> AppConfig:
         value = os.getenv(name)
         if not value:
             raise ValueError(f"Missing required environment variable: {name}")
-        return value
+        return expand_env_references(value, name=name)
     config = AppConfig(
         llm=LLMSettings(
             base_url=required("LLM_BASE_URL"),
             api_key=required("LLM_API_KEY"),
             model=required("LLM_MODEL"),
-            max_output_tokens=int(os.getenv("LLM_MAX_OUTPUT_TOKENS", "20000")),
-            request_timeout=float(os.getenv("LLM_REQUEST_TIMEOUT", "180")),
+            max_output_tokens=int(expand_env_references(os.getenv("LLM_MAX_OUTPUT_TOKENS", "20000"), name="LLM_MAX_OUTPUT_TOKENS")),
+            request_timeout=float(expand_env_references(os.getenv("LLM_REQUEST_TIMEOUT", "180"), name="LLM_REQUEST_TIMEOUT")),
         ),
         execution=ExecutionSettings(
-            max_concurrency=int(os.getenv("LLM_MAX_CONCURRENCY", "12")),
-            max_attempts=int(os.getenv("LLM_MAX_ATTEMPTS", "2")),
-            retry_delay_seconds=float(os.getenv("LLM_RETRY_DELAY_SECONDS", "2")),
+            max_concurrency=int(expand_env_references(os.getenv("LLM_MAX_CONCURRENCY", "12"), name="LLM_MAX_CONCURRENCY")),
+            max_attempts=int(expand_env_references(os.getenv("LLM_MAX_ATTEMPTS", "2"), name="LLM_MAX_ATTEMPTS")),
+            retry_delay_seconds=float(expand_env_references(os.getenv("LLM_RETRY_DELAY_SECONDS", "2"), name="LLM_RETRY_DELAY_SECONDS")),
         ),
     )
     if config.execution.max_concurrency < 1:
