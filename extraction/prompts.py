@@ -89,7 +89,7 @@ def gsm_facts_prompt(context: dict[str, Any]) -> str:
 任务：仅从当前一个 GSM 抽取九个局部事实。所有字段只能使用当前 GSM，不得借用 GSE、论文摘要或其他 GSM；字段未知时保留该 GSM，并填写 `unknown: <具体中文原因>`。
 字段要求：
 - Sampling time：规范拼写、大小写和表达结构。常用表达包括 Baseline、Screening、Pre-treatment、Pre-dose、Pre-infusion、On-treatment、Post-treatment、Post-dose、Post-infusion、Follow-up、Relapse、Progression、Acquired resistance、Cycle N Day N。例如 `post treatment day 7` 可写为 `Post-treatment: Day 7`。不执行数值或单位换算，不得计算日期差：`7 days` 不改成 `1 week`，`24 hours` 不改成 `1 day`。只有 D7、T2 等标签而参照事件不明确时保留原标签，不自行解释。
-- Sampling location：记录当前 GSM 明确提供的最具体实际采样部位，如 Lung tumor、Axillary lymph node、Peripheral blood 或 Bone marrow aspirate。不得根据癌种反推部位，也不得把 PBMC、CD45+ cells 等处理后细胞群写入本字段。
+- Sampling location：记录当前 GSM 明确提供的最具体实际采样部位，如 Lung tumor、Axillary lymph node、Peripheral blood 或 Bone marrow aspirate。不得根据癌种反推部位，也不得把 CD45+ cells 等处理后细胞群写入本字段。仅当当前 GSM 明确出现 PBMC、PBMCs、peripheral blood mononuclear cell 或 peripheral blood mononuclear cells 时，Sampling location 和 Sampling location category 均可写 Peripheral blood；该例外不扩展到 whole blood、buffy coat 或其他血液相关表达。
 - Sampling location category：按当前样本实际来自哪里给出粗粒度类别，常用写法包括 Tumor tissue、Non-tumor tissue、Peripheral blood、Bone marrow、Lymph node、Ascites、Pleural effusion、Other body fluid、Cell culture、Organoid/tissue culture、Other biological material，但输出不受枚举限制。不得按患者癌种代替实际样本来源分类。
 - Sampling cell：记录从采样材料中初始取得、作为后续处理输入的细胞或细胞群，如 PBMC、BMMC、tumor cell suspension 或 nuclei；不要把后续分选得到的最终入库细胞群混入本字段，也不能用聚类结果反推。
 - Cell sorting：记录建库前是否进一步分选、富集或去除，以及最终入库细胞群，如 FACS-sorted live CD45+ cells 或 MACS-enriched CD8+ T cells。只有来源明确说明使用全部细胞且未分选时才写 No sorting; whole-cell suspension；未记录分选时必须写 `unknown: 当前GSM未说明建库前的细胞分选或富集过程`。

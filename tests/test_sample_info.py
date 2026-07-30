@@ -206,6 +206,20 @@ def test_prompts_define_field_rules_while_schema_only_checks_structure():
     assert "unknown:" not in discovery_schema + relationship_schema + facts_schema
 
 
+def test_gsm_facts_prompt_allows_explicit_pbmc_as_peripheral_blood_location():
+    facts = build_registry().get("extract_gsm_facts")
+    prompt = facts.prompt_builder({"gsm_id": "GSM1"})
+
+    for source_term in (
+        "PBMC", "PBMCs", "peripheral blood mononuclear cell",
+        "peripheral blood mononuclear cells",
+    ):
+        assert source_term in prompt
+    assert "仅当当前 GSM 明确出现" in prompt
+    assert "Sampling location 和 Sampling location category 均可写 Peripheral blood" in prompt
+    assert "whole blood、buffy coat" in prompt
+
+
 def test_prompt_chunks_apply_task_record_limit():
     spec = build_registry().get("assign_gsms_to_designs")
     records = [{"gsm_id": f"GSM{index}"} for index in range(205)]
