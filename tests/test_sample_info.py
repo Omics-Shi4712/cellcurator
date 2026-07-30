@@ -1,0 +1,456 @@
+from __future__ import annotations
+
+import json
+import threading
+import time
+from pathlib import Path
+
+import pytest
+from pydantic import BaseModel, ValidationError
+
+from extraction.config import ExecutionSettings
+from extraction.inputs import ExtractionInputs, load_extraction_inputs
+from extraction.judge import build_judge_registry, judge_prompt, run_judge, write_judge_result
+from extraction.models import AssignmentResult, GSMFacts, RelationshipResult, SAMPLE_INFO_COLUMNS
+from extraction.pipeline import DesignResult, GSEResult, _prompt_chunks, build_graph, build_registry, merge_rows, write_outputs
+from extraction.tasks import StructuredTaskRunner
+from extraction.validation import validate_assignment_coverage
+
+
+TEST_EXECUTION = ExecutionSettings(max_concurrency=2, max_attempts=2, retry_delay_seconds=0)
+
+EXPECTED_SAMPLE_INFO_COLUMNS = [
+    "scCT-DB dataset ID", "Experiment design ID", "Sample ID", "Patient ID",
+    "Source dataset", "Experiment design",
+    "Therapeutic regimen recorded in the data source", "Therapeutic regimen",
+    "Therapeutic regimen ID", "Additional information about the therapeutic regimen",
+    "Drug type", "Administration dosage",
+    "Cancer subtype recorded in the data source", "Cancer subtype",
+    "DOID of cancer subtype", "Primary or Metastatic", "Pediatric oncology",
+    "Additional information about the cancer", "Sampling time", "Sampling location",
+    "Sampling location category", "Sampling cell", "Cell sorting",
+    "Number of cells in the sample", "Original response status", "Response group",
+    "Response group category", "Source", "Reference(Pubmed ID)", "Technology",
+    "Platform", "Species", "Age", "Sequencing method", "EMT relevance",
+]
+
+
+class FakeStructured:
+    def __init__(self, model, outputs):
+        self.model, self.outputs = model, outputs
+
+    def invoke(self, prompt):
+        value = self.outputs(self.model, prompt)
+        return {"parsed": value, "raw": value}
+
+
+class FakeModel:
+    def __init__(self):
+        self.calls = []
+
+    def with_structured_output(self, schema, include_raw=True):
+        return FakeStructured(self, lambda model, prompt: model.response(schema, prompt))
+
+    def response(self, schema, prompt):
+        self.calls.append((schema.__name__, prompt))
+        if schema.__name__ == "DesignDiscoveryResult":
+            return {"gse_summary": "A549 Drug A baseline and 24 h", "designs": [{
+                "subject_model_scope": "A549", "intervention_arm": "Drug A",
+                "time_relationship": "Baseline and 24 h", "pairing_description": "无法判断配对",
+                "experiment_design": "A549 细胞模型在 Drug A 干预前后采样，配对关系无法判断。",
+                "assignment_criteria": "A549 Drug A baseline/24 h", "shared_baseline_criteria": "A549 baseline",
+                "status": "include", "status_reason": None, "emt_relevance": "No"}]}
+        if schema.__name__ == "AssignmentResult":
+            return {"design_assignments": [{"design_key": "D1", "gsm_ids": ["GSM1", "GSM2"]}], "unassigned_gsms": []}
+        if schema.__name__ == "RelationshipResult":
+            return {"records": [
+                {"Sample ID": "GSM1", "Patient ID": "A549", "Therapeutic regimen recorded in the data source": "Control", "Therapeutic regimen": "Control", "Additional information about the therapeutic regimen": "干预前基线样本", "Drug type": "Control", "Administration dosage": "unknown: 采样前未接受当前设计的干预", "Cancer subtype recorded in the data source": "unknown: 数据源未提供", "Cancer subtype": "unknown: 数据源未提供", "Primary or Metastatic": "unknown: 细胞模型不适用", "Additional information about the cancer": "unknown: 数据源未提供", "Original response status": "unknown: 数据源未提供", "Response group": "unknown: 数据源未提供", "Response group category": "unknown: 数据源未提供"},
+                {"Sample ID": "GSM2", "Patient ID": "A549", "Therapeutic regimen recorded in the data source": "Drug A", "Therapeutic regimen": "Drug A", "Additional information about the therapeutic regimen": "处理后24小时", "Drug type": "Drug", "Administration dosage": "unknown: 数据源未提供", "Cancer subtype recorded in the data source": "unknown: 细胞模型不适用", "Cancer subtype": "unknown: 数据源未提供", "Primary or Metastatic": "unknown: 细胞模型不适用", "Additional information about the cancer": "unknown: 数据源未提供", "Original response status": "unknown: 数据源未提供", "Response group": "unknown: 数据源未提供", "Response group category": "unknown: 数据源未提供"},
+            ]}
+        if schema.__name__ == "GSMFacts":
+            time = "Baseline" if "GSM1" in prompt else "24 h"
+            return {"Sampling time": time, "Sampling location": "Cell culture", "Sampling location category": "细胞培养物", "Sampling cell": "A549", "Cell sorting": "unknown: GSM元数据未说明是否分选", "Number of cells in the sample": "unknown: 当前GSM未提供细胞数", "Technology": "10x Genomics", "Age": "unknown: 细胞系没有供体年龄属性", "Sequencing method": "scRNA-seq"}
+        raise AssertionError(schema)
+
+
+def write_cache(tmp_path: Path):
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    (cache / "gse_cache.json").write_text(json.dumps({"GSE1": {"title": "test", "summary": "", "overall_design": "", "sample_ids": ["GSM1", "GSM2"], "pubmed_ids": ["123"]}}), encoding="utf-8")
+    (cache / "gsm_cache.json").write_text(json.dumps({
+        "GSM1": {"title": "A549 baseline", "organism": "Homo sapiens", "platform_id": "GPL18573", "instrument_model": "Illumina NextSeq 500"},
+        "GSM2": {"title": "A549 Drug A 24 h", "organism": "Homo sapiens", "platform_id": "GPL24676"},
+    }), encoding="utf-8")
+    return cache
+
+
+def test_super_series_and_cache(tmp_path):
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    (cache / "gse_cache.json").write_text(json.dumps({"GSE0": {"relations": ["SuperSeries of: GSE1"]}, "GSE1": {"sample_ids": ["GSM1"]}}), encoding="utf-8")
+    (cache / "gsm_cache.json").write_text(json.dumps({"GSM1": {}}), encoding="utf-8")
+    result = load_extraction_inputs(cache, ["GSE0"])
+    assert result.gse_ids == ("GSE1",) and result.entry_paths["GSE1"] == ("GSE0", "GSE1")
+
+
+def test_graph_merges_35_columns_and_writes_csv(tmp_path):
+    inputs = load_extraction_inputs(write_cache(tmp_path), ["GSE1"])
+    model = FakeModel()
+    runner = StructuredTaskRunner(model, tmp_path / "work", TEST_EXECUTION, {"model": "fake"})
+    result = build_graph(inputs, runner, build_registry()).invoke({})
+    assert len(result["rows"]) == 2
+    assert SAMPLE_INFO_COLUMNS == EXPECTED_SAMPLE_INFO_COLUMNS
+    assert list(result["rows"][0]) == EXPECTED_SAMPLE_INFO_COLUMNS
+    assert result["rows"][0]["Platform"] == "GPL18573: Illumina NextSeq 500"
+    assert result["rows"][1]["Platform"] == "GPL24676"
+    assert result["rows"][0]["Reference(Pubmed ID)"] == "123"
+    for column in ("scCT-DB dataset ID", "Therapeutic regimen ID", "DOID of cancer subtype", "Pediatric oncology"):
+        assert result["rows"][0][column] == ""
+    path = write_outputs(result["rows"], tmp_path / "out")
+    assert path.exists() and path.read_text().splitlines()[0].split(",") == EXPECTED_SAMPLE_INFO_COLUMNS
+    discovery_prompts = [prompt for name, prompt in model.calls if name == "DesignDiscoveryResult"]
+    assert discovery_prompts and '"organism": "Homo sapiens"' in discovery_prompts[0]
+
+
+def test_merge_never_writes_excluded_or_uncertain_designs(tmp_path):
+    inputs = load_extraction_inputs(write_cache(tmp_path), ["GSE1"])
+    designs = [
+        DesignResult({"status": "exclude"}, ["GSM1"]),
+        DesignResult({"status": "uncertain"}, ["GSM2"]),
+    ]
+
+    assert merge_rows(inputs, {"GSE1": GSEResult("GSE1", designs=designs)}, {}) == []
+
+
+def test_merge_keeps_include_members_when_relationships_and_facts_fail(tmp_path):
+    inputs = load_extraction_inputs(write_cache(tmp_path), ["GSE1"])
+    inputs.gsm_cache["GSM1"].pop("platform_id")
+    inputs.gsm_cache["GSM1"].pop("instrument_model")
+    design = DesignResult({
+        "status": "include",
+        "experiment_design": "测试设计",
+        "emt_relevance": "No",
+        "design_id": "GSE1_D_test",
+    }, ["GSM1"], error="关系字段提取失败")
+
+    rows = merge_rows(inputs, {"GSE1": GSEResult("GSE1", designs=[design])}, {})
+
+    assert len(rows) == 1
+    assert rows[0]["Sample ID"] == "GSM1"
+    assert rows[0]["Patient ID"].startswith("unknown:")
+    assert rows[0]["Sequencing method"].startswith("unknown:")
+    assert rows[0]["Platform"] == "unknown: 当前GSM未提供测序平台信息"
+    for field in (
+        "Therapeutic regimen recorded in the data source", "Therapeutic regimen",
+        "Additional information about the therapeutic regimen", "Drug type",
+        "Administration dosage", "Cancer subtype recorded in the data source",
+        "Cancer subtype", "Primary or Metastatic",
+        "Additional information about the cancer", "Original response status",
+        "Response group", "Response group category",
+    ):
+        assert rows[0][field].startswith("unknown:")
+
+
+def test_prompts_define_field_rules_while_schema_only_checks_structure():
+    registry = build_registry()
+    discovery = registry.get("discover_experiment_designs")
+    relationship = registry.get("extract_design_relationships")
+    facts = registry.get("extract_gsm_facts")
+
+    discovery_prompt = discovery.prompt_builder({"gse": {}, "gsms": []})
+    relationship_prompt = relationship.prompt_builder({"gse": {}, "design": {}, "member_gsms": []})
+    facts_prompt = facts.prompt_builder({"gsm_id": "GSM1"})
+    discovery_schema = json.dumps(discovery.output_model.model_json_schema(by_alias=True))
+    relationship_schema = json.dumps(relationship.output_model.model_json_schema(by_alias=True))
+    facts_schema = json.dumps(facts.output_model.model_json_schema(by_alias=True), ensure_ascii=False)
+
+    assert "- subject_model_scope：" in discovery_prompt
+    for field in (
+        "Patient ID", "Therapeutic regimen recorded in the data source",
+        "Therapeutic regimen", "Additional information about the therapeutic regimen",
+        "Drug type", "Cancer subtype recorded in the data source", "Cancer subtype",
+        "Original response status", "Response group", "Response group category",
+    ):
+        assert f"- {field}：" in relationship_prompt
+    assert "- Subject/Model ID：" not in relationship_prompt
+    assert "当前 GSM 是首选证据" in relationship_prompt
+    assert "CR/PR" in relationship_prompt and "SD/PD" in relationship_prompt
+    assert "- Sampling location：" in facts_prompt
+    for technology in (
+        "10x Genomics Chromium", "Smart-seq2", "Microwell-seq", "Drop-seq",
+        "inDrop", "CEL-seq2", "Seq-Well", "BD Rhapsody",
+    ):
+        assert technology in facts_prompt
+    for sampling_time in (
+        "Baseline", "Pre-treatment", "On-treatment", "Post-treatment", "Follow-up",
+        "Relapse", "Progression", "Acquired resistance", "Cycle N Day N",
+    ):
+        assert sampling_time in facts_prompt
+    for location_category in (
+        "Tumor tissue", "Non-tumor tissue", "Peripheral blood", "Bone marrow",
+        "Lymph node", "Ascites", "Pleural effusion", "Other body fluid",
+        "Cell culture", "Organoid/tissue culture", "Other biological material",
+    ):
+        assert location_category in facts_prompt
+    assert "不执行数值或单位换算" in facts_prompt
+    assert "不得计算日期差" in facts_prompt
+    assert "最具体实际采样部位" in facts_prompt
+    assert "初始取得" in facts_prompt
+    assert "最终入库细胞群" in facts_prompt
+    assert "GPL 编号" in facts_prompt
+    assert "缩写 (英文全称)" in relationship_prompt
+    assert "缩写 (英文全称)" in facts_prompt
+    assert "unknown: <具体中文原因>" in discovery_prompt + relationship_prompt + facts_prompt
+    assert "Radiotherapy" not in relationship_schema
+    assert "组织/类器官培养物" not in facts_schema
+    assert "unknown:" not in discovery_schema + relationship_schema + facts_schema
+
+
+def test_prompt_chunks_apply_task_record_limit():
+    spec = build_registry().get("assign_gsms_to_designs")
+    records = [{"gsm_id": f"GSM{index}"} for index in range(205)]
+    chunks = _prompt_chunks(
+        records, spec,
+        lambda chunk: {"gse": {}, "designs": [], "gsms": chunk},
+    )
+
+    assert [len(chunk) for chunk in chunks] == [100, 100, 5]
+
+
+def test_assignment_validation_rejects_duplicate_design_groups():
+    result = AssignmentResult.model_validate({
+        "design_assignments": [
+            {"design_key": "D1", "gsm_ids": ["GSM1"]},
+            {"design_key": "D1", "gsm_ids": ["GSM2"]},
+        ],
+        "unassigned_gsms": [],
+    })
+
+    with pytest.raises(ValueError, match="design key may appear only once"):
+        validate_assignment_coverage(result, ["GSM1", "GSM2"], ["D1"])
+
+
+def test_output_schema_accepts_free_text_and_ignores_extra_fields():
+    record = {
+        "Sample ID": "GSM1",
+        "Patient ID": "P1",
+        "Therapeutic regimen recorded in the data source": "Drug A",
+        "Therapeutic regimen": "Drug A",
+        "Additional information about the therapeutic regimen": "post-treatment",
+        "Drug type": "尚未形成稳定分类的实验处理",
+        "Administration dosage": "未知: 元数据未提供剂量",
+        "Cancer subtype recorded in the data source": "AML",
+        "Cancer subtype": "Acute myeloid leukemia",
+        "Primary or Metastatic": "unknown: 白血病不适用该分类",
+        "Additional information about the cancer": "unknown: 数据源未提供",
+        "Original response status": "PR",
+        "Response group": "Response",
+        "Response group category": "unknown: 数据源未说明原发或获得性",
+        "model_note": "extra fields do not belong to the output contract",
+    }
+
+    result = RelationshipResult.model_validate({"records": [record]})
+
+    assert result.records[0].administration_dosage == "未知: 元数据未提供剂量"
+    assert not hasattr(result.records[0], "model_note")
+
+
+def test_output_schema_still_requires_every_declared_field():
+    with pytest.raises(ValidationError):
+        GSMFacts.model_validate({
+            "Sampling time": "Baseline",
+            "Sampling location": "Peripheral blood",
+        })
+
+
+def test_graph_applies_one_global_concurrency_limit(monkeypatch, tmp_path):
+    """Stage 1 与 Stage 2 共享上限，且各阶段结果保持输入顺序。"""
+    gse_ids = ("GSE1", "GSE2", "GSE3")
+    official = {gse: (f"GSM{index}",) for index, gse in enumerate(gse_ids, 1)}
+    inputs = ExtractionInputs(
+        gse_ids=gse_ids,
+        entry_gse_ids=gse_ids,
+        gse_cache={gse: {} for gse in gse_ids},
+        gsm_cache={gsm: {} for ids in official.values() for gsm in ids},
+        official_gsms=official,
+        entry_paths={gse: (gse,) for gse in gse_ids},
+    )
+    lock = threading.Lock()
+    active = 0
+    peak = 0
+
+    def enter_and_wait():
+        nonlocal active, peak
+        with lock:
+            active += 1
+            peak = max(peak, active)
+        time.sleep(0.03)
+        with lock:
+            active -= 1
+
+    def fake_run_gse(gse, inputs, runner, registry):
+        enter_and_wait()
+        return GSEResult(gse)
+
+    class Runner:
+        def run(self, spec, context, entity_id, source_metadata, validator):
+            enter_and_wait()
+            return GSMFacts.model_validate({
+                "Sampling time": "unknown: test",
+                "Sampling location": "unknown: test",
+                "Sampling location category": "unknown: test",
+                "Sampling cell": "unknown: test",
+                "Cell sorting": "unknown: test",
+                "Number of cells in the sample": "unknown: test",
+                "Technology": "unknown: test",
+                "Age": "unknown: test",
+                "Sequencing method": "unknown: test",
+            })
+
+    monkeypatch.setattr("extraction.pipeline.run_gse", fake_run_gse)
+    result = build_graph(inputs, Runner(), build_registry(), max_concurrency=2).invoke({})
+
+    assert peak == 2
+    assert list(result["gse_results"]) == list(gse_ids)
+    assert list(result["facts"]) == ["GSM1", "GSM2", "GSM3"]
+
+
+def test_task_cache_reuses_validated_result(tmp_path):
+    class Output(BaseModel):
+        value: str
+    class Model:
+        calls = 0
+        def with_structured_output(self, schema, include_raw=True):
+            class Runnable:
+                def invoke(inner, prompt):
+                    self.calls += 1
+                    return {"parsed": {"value": "ok"}}
+            return Runnable()
+    from extraction.tasks import TaskSpec, TokenPolicy
+    spec = TaskSpec("test", Output, lambda value: json.dumps(value), TokenPolicy(100, 10))
+    runner = StructuredTaskRunner(Model(), tmp_path / "work", TEST_EXECUTION, {"model": "fake"})
+    assert runner.run(spec, {"x": 1}, "GSM1", {"source": 1}).value == "ok"
+    assert runner.run(spec, {"x": 1}, "GSM1", {"source": 1}).value == "ok"
+    assert runner.model.calls == 1
+
+
+def test_task_validation_failure_retries_original_prompt(tmp_path):
+    """业务校验失败后，使用原始提示词进行一次普通重试。"""
+    class Output(BaseModel):
+        value: str
+
+    class Model:
+        def __init__(self):
+            self.calls = 0
+            self.prompts = []
+
+        def with_structured_output(self, schema, include_raw=True):
+            model = self
+
+            class Runnable:
+                def invoke(inner, prompt):
+                    model.calls += 1
+                    model.prompts.append(prompt)
+                    if model.calls == 1:
+                        return {"parsed": Output(value="bad")}
+                    return {"parsed": Output(value="ok")}
+
+            return Runnable()
+
+    def reject_first(result):
+        if result.value == "bad":
+            raise ValueError("invalid value")
+
+    from extraction.tasks import TaskSpec, TokenPolicy
+    spec = TaskSpec("repair", Output, lambda value: "prompt", TokenPolicy(100, 10))
+    model = Model()
+    runner = StructuredTaskRunner(model, tmp_path / "work", TEST_EXECUTION, {"model": "fake"})
+    assert runner.run(spec, {}, "GSM1", {}, reject_first).value == "ok"
+    assert model.calls == 2
+    assert model.prompts == ["prompt", "prompt"]
+    report = runner.execution_report()
+    assert report["summary"]["retry_attempts"] == 1
+    assert report["summary"]["retried_tasks"] == 1
+    assert report["by_task"]["repair"]["business_validation"] == 1
+
+
+def test_task_model_failure_retry_is_visible(tmp_path):
+    """模型调用失败由显式策略重试，并在报告中标记为 model_call。"""
+    class Output(BaseModel):
+        value: str
+
+    class Model:
+        def __init__(self):
+            self.calls = 0
+
+        def with_structured_output(self, schema, include_raw=True):
+            model = self
+
+            class Runnable:
+                def invoke(inner, prompt, config=None):
+                    model.calls += 1
+                    if model.calls == 1:
+                        raise RuntimeError("temporary gateway error")
+                    return {"parsed": Output(value="ok")}
+
+            return Runnable()
+
+    from extraction.tasks import TaskSpec, TokenPolicy
+    model = Model()
+    runner = StructuredTaskRunner(model, tmp_path / "work", TEST_EXECUTION, {"model": "fake"})
+    spec = TaskSpec("transport", Output, lambda value: "prompt", TokenPolicy(100, 10))
+
+    assert runner.run(spec, {}, "GSM1", {}).value == "ok"
+    report = runner.execution_report()
+    assert model.calls == 2
+    assert report["summary"]["retry_attempts"] == 1
+    assert report["by_task"]["transport"]["model_call"] == 1
+
+
+def test_judge_is_posthoc_and_returns_structured_verdict(tmp_path):
+    class JudgeModel:
+        def with_structured_output(self, schema, include_raw=True):
+            class Runnable:
+                def invoke(inner, prompt):
+                    return {"parsed": {"verdict": "partial", "score": 0.5, "reasons": ["时间阶段证据不足"], "error_tags": ["time_axis"], "needs_human_review": True}}
+            return Runnable()
+    runner = StructuredTaskRunner(JudgeModel(), tmp_path / "judge", TEST_EXECUTION,
+                                  {"model": "fake", "role": "judge"})
+    result = run_judge("discover_experiment_designs", "GSE1", {"title": "evidence"}, {"status": "include"}, runner, build_judge_registry(), "fake")
+    assert result.verdict.verdict == "partial"
+    assert result.verdict.needs_human_review is True
+
+
+def test_judge_rubrics_and_artifact_paths_follow_v2_contract(tmp_path):
+    relationship = judge_prompt({
+        "task_name": "extract_design_relationships",
+        "evidence": {},
+        "candidate_output": {},
+    })
+    facts = judge_prompt({
+        "task_name": "extract_gsm_facts",
+        "evidence": {},
+        "candidate_output": {},
+    })
+    for term in (
+        "Patient ID", "Therapeutic regimen recorded in the data source",
+        "Therapeutic regimen", "Cancer subtype recorded in the data source",
+        "Cancer subtype", "Original response status", "Response group",
+    ):
+        assert term in relationship
+    for term in ("Sampling time", "Sampling cell", "Cell sorting", "Technology", "Platform"):
+        assert term in facts
+    assert "单位换算" in facts
+
+    class JudgeModel:
+        def with_structured_output(self, schema, include_raw=True):
+            class Runnable:
+                def invoke(inner, prompt):
+                    return {"parsed": {"verdict": "pass", "score": 1, "reasons": ["ok"], "error_tags": [], "needs_human_review": False}}
+            return Runnable()
+
+    runner = StructuredTaskRunner(JudgeModel(), tmp_path / "judge", TEST_EXECUTION, {"model": "fake"})
+    result = run_judge("extract_gsm_facts", "GSM1", {}, {}, runner, build_judge_registry(), "fake")
+    judge_path = write_judge_result(result, tmp_path / "out")
+    assert ".sample_info_work/v2/judge_results" in judge_path.as_posix()
+    assert '.sample_info_work" / "v2" / "task_results"' in Path("extract_sample_info.py").read_text(encoding="utf-8")

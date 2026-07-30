@@ -1,0 +1,13 @@
+{
+  "name": "sample_info_5gse_manual_review",
+  "version": 1,
+  "purpose": "干预时序样本单表第一批真实 GSE 人工核验集",
+  "gse_ids": ["GSE116481", "GSE147989", "GSE152469", "GSE155953", "GSE168668"],
+  "cases": [
+    {"gse_id": "GSE116481", "scenario": "临床联合治疗三时间点", "preliminary_expectation": "应识别 Day 0、Day 2、Day 4 的 azacitidine + venetoclax 时序设计，预计 3 行。", "review_focus": "Day 0 必须为 Control；Day 2 和 Day 4 才能继承联合治疗；三个 GSM 应属于同一设计。"},
+    {"gse_id": "GSE147989", "scenario": "两名患者的治疗前后配对", "preliminary_expectation": "应识别两名 AML 患者在 cusatuzumab 单药治疗前后的同一设计，预计 4 行。", "review_focus": "C8、C10 应恢复为两个 Patient ID；患者不应被拆成两个设计；day -14 不能写成已接受当前干预。"},
+    {"gse_id": "GSE152469", "scenario": "CITE-seq 长期治疗三时间点", "preliminary_expectation": "应识别 CLL 患者在 ibrutinib 治疗前、3 个月和 27 个月的时序设计，预计 3 行。", "review_focus": "三个 GSM 的 Sequencing method 应能由各自元数据确认为 CITE-seq；月份表达保持原样；不能借用其他 GSM 补 Sampling time。"},
+    {"gse_id": "GSE155953", "scenario": "治疗前后加两种样本制备方式", "preliminary_expectation": "应识别同一患者腹水来源细胞的化疗前后设计，mechanical 与 enzymatic preparation 不应拆成不同实验设计，预计 4 行。", "review_focus": "制备方式属于技术处理，不是独立干预臂；同一阶段的两个 GSM 应共享 Patient ID；Sampling time 只能来自当前 GSM。"},
+    {"gse_id": "GSE168668", "scenario": "无时间轴的静态比较负例", "preliminary_expectation": "DMSO 48 小时 vs enzalutamide 48 小时，以及亲本 vs 耐药亚系都不构成多阶段采样，预计 0 行。", "review_focus": "所有候选设计应为 exclude；相同处理时长的对照和药物组不能解释成 Baseline/Post-treatment。"}
+  ]
+}
