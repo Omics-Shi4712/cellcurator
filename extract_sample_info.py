@@ -64,7 +64,13 @@ def main(args: argparse.Namespace) -> None:
             output_count = sum(row["Experiment design ID"] == d["design_id"] for row in result["rows"])
             label = "进入主表" if d["status"] == "include" and output_count else "未进入主表"
             lines.extend([f"### {d['design_key']}：{label}", "", f"- Experiment design ID：{d['design_id']}", f"- 设计说明：{d['experiment_design']}", f"- 干预臂：{d['intervention_arm']}", f"- 时间关系：{d['time_relationship']}", f"- 配对情况：{d['pairing_description']}", f"- 相关 GSM：{', '.join(design.members) or '无'}", f"- 输出行数：{output_count}", f"- 原因：{design.error or d.get('status_reason') or '无'}", ""])
-        unassigned_lines = [f"- {x['gsm_id']}：{x['reason']}" for x in item.unassigned] or ["无"]
+        unassigned_lines = [f"- {x['gsm_id']}：无法归入任何已识别设计；{x['reason']}" for x in item.unassigned] or ["无（所有 GSM 都已归入某个实验设计）"]
+        excluded_lines = [
+            f"- {gsm}：已分配到 {design.design['design_key']}，但该设计未进入主表（{design.design.get('status_reason') or '设计准入条件不满足'}）"
+            for design in item.designs
+            if design.design.get("status") != "include"
+            for gsm in design.members
+        ] or ["无"]
         error_lines = [f"- {x}" for x in item.errors] or ["无"]
         relevant_gsms = sorted({gsm for design in item.designs if design.design.get("status") == "include" for gsm in design.members})
         fact_warnings = []
@@ -77,7 +83,7 @@ def main(args: argparse.Namespace) -> None:
                     fact_warnings.append(f"- {gsm}：{fact.sampling_time}")
                 if fact.sequencing_method.startswith("unknown:"):
                     fact_warnings.append(f"- {gsm}：{fact.sequencing_method}")
-        lines.extend(["## 未分配 GSM", "", *unassigned_lines, "", "## Stage 2 字段提示", "", *(fact_warnings or ["无"]), "", "## 执行错误", "", *error_lines, ""])
+        lines.extend(["## 未分配 GSM", "", *unassigned_lines, "", "## 已分配但未进入主表的 GSM", "", *excluded_lines, "", "## Stage 2 字段提示", "", *(fact_warnings or ["无"]), "", "## 执行错误", "", *error_lines, ""])
         (reports_dir / f"{gse_id}.md").write_text("\n".join(lines), encoding="utf-8")
     print(f"Saved {len(result['rows'])} rows to {csv_path}")
     if handler is not None:
