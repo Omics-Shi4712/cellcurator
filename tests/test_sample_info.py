@@ -137,7 +137,7 @@ def test_merge_keeps_include_members_when_relationships_and_facts_fail(tmp_path)
 
     assert len(rows) == 1
     assert rows[0]["Sample ID"] == "GSM1"
-    assert rows[0]["Patient ID"].startswith("unknown:")
+    assert rows[0]["Patient ID"] == "unknown: 关系字段任务请求失败"
     assert rows[0]["Sequencing method"].startswith("unknown:")
     assert rows[0]["Platform"] == "unknown: 当前GSM未提供测序平台信息"
     for field in (
@@ -148,7 +148,7 @@ def test_merge_keeps_include_members_when_relationships_and_facts_fail(tmp_path)
         "Additional information about the cancer", "Original response status",
         "Response group", "Response group category",
     ):
-        assert rows[0][field].startswith("unknown:")
+        assert rows[0][field] == "unknown: 关系字段任务请求失败"
 
 
 def test_prompts_define_field_rules_while_schema_only_checks_structure():

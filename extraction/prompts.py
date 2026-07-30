@@ -61,9 +61,11 @@ def assignment_prompt(context: dict[str, Any]) -> str:
 
 
 def relationship_prompt(context: dict[str, Any]) -> str:
-    """抽取 GSM 在当前 include 设计中的对象、干预和癌症关系。"""
+    """结合当前 include 设计联合抽取一批 GSM 的关系字段。"""
     return f"""{COMMON}
-任务：为当前 include 设计的每个 GSM 抽取关系字段，每个输入 GSM 正好一条。当前 GSM 是首选证据；只有设计阶段已明确证明患者级或组级信息适用于当前样本时，才可使用设计上下文。不得把 GSE 中提到的全部治疗、癌种、剂量或疗效无条件写给每个 GSM。
+任务：结合当前 include 设计，为当前批次 GSM 联合抽取关系字段，每个输入 GSM 必须正好返回一条记录。当前 GSM 是首选证据，其自身元数据优先用于判断直接事实；设计上下文只用于解释设计阶段已经确认适用于当前样本的对象、组别和时间关系。
+横向比较要求：先分别判断每个 GSM 在采样前已经发生的事实，再比较当前批次的样本名、对象编号、组别、治疗状态、时间点、癌种和疗效标签。横向比较只用于恢复有证据的对应关系，以及统一语义相同概念的规范写法，不能替代逐 GSM 判断。
+一致性边界：同一患者或实验单位的明确 Patient ID 应使用一致表达；来源没有提供可恢复的编号时，同一对象的各 GSM 使用一致的 `unknown: <具体原因>`，不得创造 Patient_1、Patient_62、P1 等来源不存在的编号。相同治疗、癌种和疗效概念的规范字段应使用一致写法，但数据源原始表达字段必须保留各 GSM 的实际来源表述。明确的干预前 Baseline 必须写 Control，不得因为同批次其他 GSM 已接受治疗而继承其方案。不得为了统一而覆盖不同患者、剂量、时间点、治疗状态或响应状态等真实差异；只有当前批次和设计证据明确支持时才可共享信息。不得按 GSM 编号顺序、相邻编号或无证据的相似命名推断关系，也不得把 GSE 中提到的全部治疗、癌种、剂量或疗效无条件写给每个 GSM。
 字段要求：
 - Sample ID：原样返回当前输入 GSM ID，不得使用患者编号、论文样本名或模型编号替代。
 - Patient ID：字段名与 scCT-DB 对齐，但语义仍覆盖患者、动物、细胞系、克隆或生物学重复等实验单位编号。允许依据当前设计内明确且一致的命名规则恢复共同编号；技术重复编号不进入该字段，不得按 GSM 顺序、相邻编号或相同尾号直接配对。
@@ -79,7 +81,7 @@ def relationship_prompt(context: dict[str, Any]) -> str:
 - Original response status：保留来源对当前样本或对象记录的原始疗效标签，如 CR、PR、SD、PD、Responder 或 Non-responder；没有明确归属时不得使用队列级标签补全。
 - Response group：只按当前来源支持的标签进行归纳；CR/PR 可归为 Response，SD/PD 可归为 Non-response。来源标签不在这些情形内且含义不明确时写带原因的 unknown。
 - Response group category：只有来源明确支持 Primary response、Primary non-response 或 Acquired resistance 等性质时才填写；单个 PD 不足以判断 Acquired，不得由疾病进展自行推断获得性耐药。
-输出：{{"records":[{{"Sample ID":"GSM...","Patient ID":"...","Therapeutic regimen recorded in the data source":"...","Therapeutic regimen":"...","Additional information about the therapeutic regimen":"...","Drug type":"...","Administration dosage":"...","Cancer subtype recorded in the data source":"...","Cancer subtype":"...","Primary or Metastatic":"...","Additional information about the cancer":"...","Original response status":"...","Response group":"...","Response group category":"..."}}]}}。
+输出：{{"records":[{{"Sample ID":"GSM...","Patient ID":"...","Therapeutic regimen recorded in the data source":"...","Therapeutic regimen":"...","Additional information about the therapeutic regimen":"...","Drug type":"...","Administration dosage":"...","Cancer subtype recorded in the data source":"...","Cancer subtype":"...","Primary or Metastatic":"...","Additional information about the cancer":"...","Original response status":"...","Response group":"...","Response group category":"..."}}]}}。records 必须完整覆盖当前批次输入 GSM，每个 GSM 正好一条，不得返回批次外 GSM。
 输入：{_json(context)}"""
 
 

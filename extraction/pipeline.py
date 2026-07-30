@@ -147,7 +147,7 @@ def build_registry() -> TaskRegistry:
     registry.register(TaskSpec("compress_gsm_design_evidence", DesignSummaryBatch, compression_prompt, TokenPolicy(18000, 8000, 100)))
     registry.register(TaskSpec("discover_experiment_designs", DesignDiscoveryResult, discovery_prompt, TokenPolicy(24000, 12000, 500)))
     registry.register(TaskSpec("assign_gsms_to_designs", AssignmentResult, assignment_prompt, TokenPolicy(18000, 10000, 100)))
-    registry.register(TaskSpec("extract_design_relationships", RelationshipResult, relationship_prompt, TokenPolicy(18000, 12000, 40)))
+    registry.register(TaskSpec("extract_design_relationships", RelationshipResult, relationship_prompt, TokenPolicy(18000, 12000, 10)))
     registry.register(TaskSpec("extract_gsm_facts", GSMFacts, gsm_facts_prompt, TokenPolicy(16000, 4000, 1)))
     return registry
 
@@ -194,17 +194,17 @@ def _extract_relation_chunk(
     runner: StructuredTaskRunner,
     relation_spec: TaskSpec[RelationshipResult],
 ) -> dict[str, dict[str, str]]:
-    """提取一个 GSM 分块的设计关系字段。
+    """提取当前 GSM 分块的设计关系字段。
 
     Args:
-        cards: 当前分块的设计成员 GSM 卡片。
+        cards: 当前设计成员的 GSM 卡片分块。
         entity_id: 本次模型任务的缓存和追踪标识。
         base_context: 当前 GSE 和实验设计组成的公共任务上下文。
         runner: 负责模型调用、结构解析和缓存的任务执行器。
         relation_spec: 设计关系抽取任务配置。
 
     Returns:
-        Sample ID 到该样本全部设计关系字段的映射。
+        当前分块中 Sample ID 到其全部设计关系字段的映射。
 
     Raises:
         Exception: 模型调用或结果解析失败，或者返回记录没有完整、唯一地
@@ -324,6 +324,7 @@ def run_gse(gse_id: str, inputs: ExtractionInputs, runner: StructuredTaskRunner,
                 "gse": context,
                 "design": {**design, "design_id": design_id},
             }
+            # 关系任务每批最多处理 10 个 GSM，并继续受输入 token 预算限制。
             relation_chunks = _prompt_chunks(
                 member_cards, relation_spec,
                 lambda chunk: {**relation_base_context, "member_gsms": chunk},
@@ -341,7 +342,7 @@ def run_gse(gse_id: str, inputs: ExtractionInputs, runner: StructuredTaskRunner,
                     ))
                 except Exception as exc:
                     for card in chunk:
-                        error = f"关系字段 {card['gsm_id']} 所在批次提取失败：{exc}"
+                        error = f"关系字段 {card['gsm_id']} 请求失败：{exc}"
                         relation_errors.append(error)
                         out.errors.append(f"{design['design_key']} {error}")
             out.designs.append(DesignResult(
@@ -449,7 +450,7 @@ def merge_rows(inputs: ExtractionInputs, gse_results: dict[str, GSEResult], fact
                 # Stage 1 已纳入设计的 GSM 必须保留；单个任务失败或字段未知时使用 unknown 占位。
                 fact_value = facts.get(gsm_id)
                 fact = fact_value if isinstance(fact_value, GSMFacts) else GSMFacts.model_validate(_unknown_facts("GSM事实抽取失败"))
-                relation = item.relations.get(gsm_id) or _unknown_relationship(gsm_id, "设计关系抽取失败")
+                relation = item.relations.get(gsm_id) or _unknown_relationship(gsm_id, "关系字段任务请求失败")
                 metadata = inputs.gsm_cache[gsm_id]
                 pubmed = _joined_metadata(inputs.gse_cache[gse_id].get("pubmed_ids"), "GEO未提供PubMed ID")
                 species = _joined_metadata(metadata.get("organism") or metadata.get("organism_ch1"), "当前GSM未提供物种")

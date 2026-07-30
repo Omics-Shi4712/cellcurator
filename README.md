@@ -92,7 +92,7 @@ output/
 抽取流程分为：
 
 1. 按实际叶子 GSE 识别实验设计，并分配官方 GSM。
-2. 抽取 Patient ID、治疗、癌种和疗效等跨样本关系字段。
+2. 结合实验设计，按最多 10 个 GSM 的小批次联合抽取 Patient ID、治疗、癌种和疗效等关系字段。
 3. 只基于当前 GSM 抽取采样、细胞、Technology、Age 和 Sequencing method。
 4. 补充 Platform、Species、PMID 等确定性字段并合并为 35 列主表。
 
