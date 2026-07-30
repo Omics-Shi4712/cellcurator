@@ -11,36 +11,7 @@ gse_cache = None
 GEO_MAX_WORKERS    = 20
 PubMed_MAX_WORKERS = 10
 PUBMED_BATCH_SIZE  = 50
-LLM_MAX_WORKERS    = 100
 CPU_MAX_WORKERS = 10
-
-##### extraction settings
-## LLM Settings
-MODEL_ALIASES = {
-    "haiku": "claude-haiku-4-5-20251001",
-    "sonnet": "claude-sonnet-4-5",
-    "qwen-plus": "qwen-plus",
-    "qwen-turbo": "qwen-turbo",
-    "qwen-max": "qwen-max",
-    "gpt-5.4": "gpt-5.4",
-}
-
-LLM_PROVIDERS = {
-    "chatgpt": {
-        "sdk": "openai",
-        "base_url": "https://yunwu.ai/v1",
-        "api_key": "",
-        "default_model": "gpt-5.4",
-    },
-    "anthropic": {
-        "sdk": "anthropic",
-        "base_url": "https://yunwu.ai",
-        "api_key": "",
-        "default_model": MODEL_ALIASES["haiku"],
-    },
-}
-
-DEFAULT_LLM_MODE = "chatgpt"
 
 ####### convert settings
 #### SKIP sup_files with suffix
