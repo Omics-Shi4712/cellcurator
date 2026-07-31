@@ -221,6 +221,25 @@ def test_prompts_define_field_rules_while_schema_only_checks_structure():
     assert "unknown:" not in discovery_schema + relationship_schema + facts_schema
 
 
+def test_relationship_prompt_mentions_paper_briefs():
+    relationship = build_registry().get("extract_design_relationships")
+    prompt = relationship.prompt_builder({
+        "gse": {}, "design": {}, "member_gsms": [],
+        "paper_briefs": [{"paper_id": "123", "brief": "队列为转移性NSCLC患者，接受anti-PD-1治疗。"}],
+    })
+    assert "论文简报" in prompt
+    assert "队列级背景" in prompt
+    assert "anti-PD-1" in prompt
+    assert "0 篇论文" in prompt or "无简报" in prompt
+
+
+def test_relationship_prompt_without_paper_briefs_stays_compatible():
+    relationship = build_registry().get("extract_design_relationships")
+    prompt = relationship.prompt_builder({"gse": {}, "design": {}, "member_gsms": []})
+    assert "当前 GSM 是首选证据" in prompt
+    assert "论文简报" in prompt
+
+
 def test_gsm_facts_prompt_allows_explicit_pbmc_as_peripheral_blood_location():
     facts = build_registry().get("extract_gsm_facts")
     prompt = facts.prompt_builder({"gsm_id": "GSM1"})

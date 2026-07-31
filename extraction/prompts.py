@@ -96,8 +96,17 @@ def assignment_prompt(context: dict[str, Any]) -> str:
 
 def relationship_prompt(context: dict[str, Any]) -> str:
     """结合当前 include 设计联合抽取一批 GSM 的关系字段。"""
+    briefs = context.get("paper_briefs") or []
+    briefs_text = "\n".join(f"- {item['paper_id']}：{item['brief']}" for item in briefs) or "无"
     return f"""{COMMON}
 任务：结合当前 include 设计，为当前批次 GSM 联合抽取关系字段，每个输入 GSM 必须正好返回一条记录。当前 GSM 是首选证据，其自身元数据优先用于判断直接事实；设计上下文只用于解释设计阶段已经确认适用于当前样本的对象、组别和时间关系。
+论文简报：本任务附带当前数据集关联论文的压缩简报，仅提供队列级背景：
+{briefs_text}
+使用边界：
+1. 简报信息必须与当前 GSM 或设计证据一致才能使用；冲突时以当前 GSM 为准；
+2. 简报说「队列接受某治疗」不等于当前批次每个 GSM 都接受，仍须按各 GSM 自身证据逐条判断；
+3. 简报不得用于推断具体 GSM 的 Patient ID（除非简报或设计明确给出编号映射）；
+4. 无简报（0 篇论文）时，忽略本节，按原有规则处理。
 横向比较要求：先分别判断每个 GSM 在采样前已经发生的事实，再比较当前批次的样本名、对象编号、组别、治疗状态、时间点、癌种和疗效标签。横向比较只用于恢复有证据的对应关系，以及统一语义相同概念的规范写法，不能替代逐 GSM 判断。
 一致性边界：同一患者或实验单位的明确 Patient ID 应使用一致表达；来源没有提供可恢复的编号时，同一对象的各 GSM 使用一致的 `unknown: <具体原因>`，不得创造 Patient_1、Patient_62、P1 等来源不存在的编号。相同治疗、癌种和疗效概念的规范字段应使用一致写法，但数据源原始表达字段必须保留各 GSM 的实际来源表述。明确的干预前 Baseline 必须写 Control，不得因为同批次其他 GSM 已接受治疗而继承其方案。不得为了统一而覆盖不同患者、剂量、时间点、治疗状态或响应状态等真实差异；只有当前批次和设计证据明确支持时才可共享信息。不得按 GSM 编号顺序、相邻编号或无证据的相似命名推断关系，也不得把 GSE 中提到的全部治疗、癌种、剂量或疗效无条件写给每个 GSM。
 字段要求：
@@ -181,8 +190,18 @@ Input: {_json(context)}"""
 
 
 def relationship_prompt_en(context: dict[str, Any]) -> str:
+    """Extract relationship fields for a batch of GSMs against the current design."""
+    briefs = context.get("paper_briefs") or []
+    briefs_text = "\n".join(f"- {item['paper_id']}: {item['brief']}" for item in briefs) or "none"
     return f"""{COMMON_EN}
 Task: using the current include design, jointly extract relationship fields for the current GSM batch. Return exactly one record per input GSM. The current GSM is the primary evidence; its metadata has priority for direct facts. Use design context only to explain subject, group, and timeline already established for this sample.
+Paper brief: the compressed brief of papers linked to this dataset is provided as cohort-level background:
+{briefs_text}
+Usage boundaries:
+1. Brief information may be used only when consistent with the current GSM or design evidence; on conflict, the current GSM wins.
+2. A statement that the cohort received a treatment does not mean every GSM in the batch received it; judge each GSM on its own evidence.
+3. The brief may not be used to infer a specific GSM's Patient ID (unless the brief or design gives an explicit mapping).
+4. With no brief (0 papers), ignore this section and follow the original rules.
 Compare facts only after judging each GSM's pre-sampling state. Cross-sample comparison may recover supported correspondence and normalize equivalent wording, but never replace per-GSM evidence.
 Consistency boundaries: use one expression for an explicitly identified subject across its GSMs. If no recoverable ID is supplied, use the same `unknown: <specific reason>` for that subject; never invent Patient_1, Patient_62, P1, or similar IDs. Normalize equivalent treatment, cancer, and response concepts consistently, but preserve each GSM's source wording in recorded-in-source fields. An explicitly pre-intervention Baseline must be Control and must not inherit treatment from other GSMs. Do not overwrite true differences in patient, dose, time, treatment state, or response. Never infer relationships from GSM order, adjacency, similar names, or all treatments/cancers/doses/response labels mentioned somewhere in the GSE.
 Field rules:
