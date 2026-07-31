@@ -73,6 +73,7 @@ def main(args: argparse.Namespace) -> None:
             if design.design.get("status") != "include"
             for gsm in design.members
         ] or ["无"]
+        paper_warning_lines = [f"- {x}" for x in item.paper_warnings] or ["无"]
         error_lines = [f"- {x}" for x in item.errors] or ["无"]
         relevant_gsms = sorted({gsm for design in item.designs if design.design.get("status") == "include" for gsm in design.members})
         fact_warnings = []
@@ -85,7 +86,7 @@ def main(args: argparse.Namespace) -> None:
                     fact_warnings.append(f"- {gsm}：{fact.sampling_time}")
                 if fact.sequencing_method.startswith("unknown:"):
                     fact_warnings.append(f"- {gsm}：{fact.sequencing_method}")
-        lines.extend(["## 未分配 GSM", "", *unassigned_lines, "", "## 已分配但未进入主表的 GSM", "", *excluded_lines, "", "## Stage 2 字段提示", "", *(fact_warnings or ["无"]), "", "## 执行错误", "", *error_lines, ""])
+        lines.extend(["## 未分配 GSM", "", *unassigned_lines, "", "## 已分配但未进入主表的 GSM", "", *excluded_lines, "", "## 论文摘要缺失", "", *paper_warning_lines, "", "## Stage 2 字段提示", "", *(fact_warnings or ["无"]), "", "## 执行错误", "", *error_lines, ""])
         (reports_dir / f"{gse_id}.md").write_text("\n".join(lines), encoding="utf-8")
     print(f"Saved {len(result['rows'])} rows to {csv_path}")
     if handler is not None:

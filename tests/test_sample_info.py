@@ -155,6 +155,20 @@ def test_run_gse_missing_paper_records_warning(tmp_path):
     assert "摘要缺失" in result["gse_results"]["GSE1"].paper_warnings[0]
 
 
+def test_gse_report_renders_paper_warnings(tmp_path):
+    from extraction.pipeline import GSEResult
+    from extraction.inputs import ExtractionInputs
+    inputs = ExtractionInputs(
+        gse_ids=("GSE1",), entry_gse_ids=("GSE1",), gse_cache={}, gsm_cache={},
+        official_gsms={"GSE1": ()}, entry_paths={"GSE1": ("GSE1",)},
+    )
+    gse_result = GSEResult("GSE1", paper_warnings=["论文 123 摘要缺失，已跳过（请先运行 query 阶段补全）"])
+    lines = ["## 未分配 GSM", "无（所有 GSM 都已归入某个实验设计）", "## 论文摘要缺失", *[f"- {x}" for x in gse_result.paper_warnings]]
+    report = "\n".join(lines)
+    assert "## 论文摘要缺失" in report
+    assert "论文 123 摘要缺失" in report
+
+
 def test_merge_never_writes_excluded_or_uncertain_designs(tmp_path):
     inputs = load_extraction_inputs(write_cache(tmp_path), ["GSE1"])
     designs = [
