@@ -13,6 +13,8 @@ def _json(value: Any) -> str:
 
 COMMON = """你是一名专业的生物医学文献与组学数据整理专家，当前任务是从 GEO 元数据中抽取结构化信息。只依据提供的 GEO 元数据，不使用外部知识。输出必须是合法 JSON，并包含示例中的全部字段。除任务明确允许 null 的字段外，无法可靠填写时使用 `unknown: <具体中文原因>`；不能只写 unknown、空字符串、N/A 或 null。对于模型生成的自由文本，如果当前任务允许使用的来源同时给出某缩写及其英文全称，则该缩写在单元格首次出现时写成 `缩写 (英文全称)`；来源没有全称时不得依靠外部知识补写。GSM、GSE、PMID、DOID 等数据库 ID，以及 scRNA-seq、snRNA-seq、CITE-seq 等规范技术名不强制展开。仅返回 JSON。"""
 
+COMMON_EN = """You are an expert in biomedical literature and omics data curation. Extract structured information from GEO metadata. Use only the supplied GEO metadata and no outside knowledge. Return valid JSON containing every field shown in the required example. Unless a task explicitly permits null, when a value cannot be reliably filled use `unknown: <specific reason in English>`; never return bare unknown, an empty string, N/A, or null. If an allowed source provides both an abbreviation and its English full name, write the abbreviation as `abbreviation (English full name)` the first time it appears in generated free text; never expand an abbreviation from outside knowledge. Database identifiers such as GSM, GSE, PMID, and DOID, and standard technology names such as scRNA-seq, snRNA-seq, and CITE-seq do not need expansion. Return JSON only. All natural-language values and reasons must be written in English, while database identifiers and established technical names retain their standard spelling."""
+
 
 def compression_prompt(context: dict[str, Any]) -> str:
     """压缩逐 GSM 设计证据，供超长 GSE 的后续设计识别使用。"""
@@ -101,3 +103,87 @@ def gsm_facts_prompt(context: dict[str, Any]) -> str:
 - Sequencing method：记录当前 GSM 的数据模态或检测方法，暂不限定分类值；可综合当前 GSM 自身的 library、source、description 等字段判断。
 输出：{{"Sampling time":"...","Sampling location":"...","Sampling location category":"...","Sampling cell":"...","Cell sorting":"...","Number of cells in the sample":"...","Technology":"...","Age":"...","Sequencing method":"..."}}。
 当前 GSM：{_json(context)}"""
+
+
+def compression_prompt_en(context: dict[str, Any]) -> str:
+    return f"""{COMMON_EN}
+Task: compress the design evidence for each GSM into one design_summary of no more than about 50 words.
+Field rules:
+- gsm_id: return the input GSM ID exactly; do not rewrite or invent IDs.
+- design_summary: retain subject/model IDs, species, experimental group, intervention and dose, sampling time, cancer type/cohort, design-distinguishing material, pairing or replicate IDs; omit technology, age, cell counts, and mechanistic speculation.
+Output: {{"summaries":[{{"gsm_id":"GSM...","design_summary":"..."}}]}}. Cover every input GSM exactly once.
+Input: {_json(context)}"""
+
+
+def discovery_prompt_en(context: dict[str, Any]) -> str:
+    return f"""{COMMON_EN}
+Task: identify every independent design in the GSE and decide whether it enters the main table. Split different intervention arms, independent dose arms, models, or species; do not split tissue sites, patients, technical processing, or technical replicates.
+For status, first fix one biological subject/model and one intervention arm. Then ignore the number of treatment/control groups, dose groups, preparation methods, and model states, and count only distinct sampling stages on that intervention axis that are directly supported by GSM evidence. Set include only when at least two stages are supported. Multiple GSMs, groups, conditions, or preparation methods do not prove multiple stages. A design sampled at one stage only is a cross-sectional comparison and must be exclude. Use uncertain when the stage or GSM-to-stage assignment cannot be established.
+A control and a treated sample collected after the same elapsed time do not create a pre/post relationship. Call a sample Baseline or pre-intervention only when its source explicitly says it was collected before the current intervention. If time_relationship contains only one common stage, or lacks both an independent baseline and a second explicit stage, status must not be include.
+Field rules:
+- gse_summary: summarize the subject/model, main intervention, sampling stages, and design scope in English; do not add an unstated purpose or mechanism.
+- subject_model_scope: describe the patients, animals, cell lines, clones, or other biological units covered by this design.
+- intervention_arm: describe one intervention arm and necessary dose; do not merge all interventions in the study.
+- time_relationship: describe the pre/post or multi-stage relationship supported by specific GSMs.
+- pairing_description: state whether explicit subject IDs or reliable naming rules support pairing; never pair by GSM order, adjacent IDs, or matching suffixes alone.
+- experiment_design: describe subject/model, current intervention arm, sampling relationship, and pairing in English. Include only source-supported purpose; omit library technology, GSM lists, and mechanistic speculation.
+- assignment_criteria: state the subject, intervention, and timeline clues used to assign GSMs.
+- shared_baseline_criteria: state which explicitly pre-intervention GSMs may serve as Baseline; do not treat an ordinary control as Baseline automatically.
+- status: exactly include, exclude, or uncertain.
+- status_reason: null for include; a specific English reason for exclude or uncertain.
+- emt_relevance: state whether the source explicitly studies, induces, inhibits, or tracks EMT/MET. Do not infer it from metastasis, invasion, resistance, TGF-beta alone, or MET genes; use `unknown: <specific reason>` when unsupported.
+Output: {{"gse_summary":"...","designs":[{{"subject_model_scope":"...","intervention_arm":"...","time_relationship":"...","pairing_description":"...","experiment_design":"...","assignment_criteria":"...","shared_baseline_criteria":"...","status":"include|exclude|uncertain","status_reason":null or "...","emt_relevance":"..."}}]}}. Do not create design_key or return GSM members.
+Input: {_json(context)}"""
+
+
+def assignment_prompt_en(context: dict[str, Any]) -> str:
+    return f"""{COMMON_EN}
+Task: assign every GSM in the current batch to the defined designs. A shared Baseline may belong to multiple designs. Each GSM must occur in at least one design's gsm_ids or in unassigned_gsms, but never both. Use each design_key at most once; do not duplicate IDs within gsm_ids; omit designs with no members.
+Field rules:
+- design_key: use only temporary design identifiers present in the input; do not create or rewrite them.
+- gsm_ids: include only real GSM IDs from the current batch with evidence for that design.
+- unassigned_gsms.gsm_id: return an input GSM ID exactly when it cannot be assigned reliably.
+- unassigned_gsms.reason: give a specific English reason.
+Output: {{"design_assignments":[{{"design_key":"D1","gsm_ids":["GSM..."]}}],"unassigned_gsms":[{{"gsm_id":"GSM...","reason":"..."}}]}}.
+Input: {_json(context)}"""
+
+
+def relationship_prompt_en(context: dict[str, Any]) -> str:
+    return f"""{COMMON_EN}
+Task: using the current include design, jointly extract relationship fields for the current GSM batch. Return exactly one record per input GSM. The current GSM is the primary evidence; its metadata has priority for direct facts. Use design context only to explain subject, group, and timeline already established for this sample.
+Compare facts only after judging each GSM's pre-sampling state. Cross-sample comparison may recover supported correspondence and normalize equivalent wording, but never replace per-GSM evidence.
+Consistency boundaries: use one expression for an explicitly identified subject across its GSMs. If no recoverable ID is supplied, use the same `unknown: <specific reason>` for that subject; never invent Patient_1, Patient_62, P1, or similar IDs. Normalize equivalent treatment, cancer, and response concepts consistently, but preserve each GSM's source wording in recorded-in-source fields. An explicitly pre-intervention Baseline must be Control and must not inherit treatment from other GSMs. Do not overwrite true differences in patient, dose, time, treatment state, or response. Never infer relationships from GSM order, adjacency, similar names, or all treatments/cancers/doses/response labels mentioned somewhere in the GSE.
+Field rules:
+- Sample ID: return the input GSM ID exactly.
+- Patient ID: align the field name with scCT-DB while covering patient, animal, cell-line, clone, or biological replicate IDs. Use only explicit and consistent naming evidence; technical replicate IDs do not belong here.
+- Therapeutic regimen recorded in the data source: preserve the source wording for intervention actually received before sampling; do not record future plans; explicit pre-intervention Baseline is Control.
+- Therapeutic regimen: normalize only when current evidence supports it; do not expand drug knowledge externally. Otherwise use a specific unknown reason.
+- Additional information about the therapeutic regimen: record prior combination, sequence, cycle, discontinuation, prior therapy, or relative dosing time; do not repeat regimen or dose.
+- Drug type: use source-supported broad types such as Drug, Antibody, Radiotherapy, Cell therapy, Gene perturbation, or Control; do not infer mechanism. Pre-intervention Baseline is Control.
+- Administration dosage: preserve source-supported dose, unit, route, frequency, duration, or infusion amount. Baseline is `unknown: no current-design intervention before sampling`.
+- Cancer subtype recorded in the data source: preserve the source diagnosis, pathology, or clinical subtype for the represented subject; do not infer from title, indication, or outside knowledge.
+- Cancer subtype: normalize only with explicit support; otherwise use a specific unknown reason.
+- Primary or Metastatic: record explicit primary, metastatic, or other status; do not infer metastasis from site, stage, or advanced.
+- Additional information about the cancer: record stage, relapse, refractory status, pathology, or molecular subtype not fitting the previous fields.
+- Original response status: preserve the source label for the sample or subject, such as CR, PR, SD, PD, Responder, or Non-responder; do not use a cohort label without explicit assignment.
+- Response group: infer only from supported labels; CR/PR may be Response and SD/PD may be Non-response. Otherwise use a specific unknown reason.
+- Response group category: fill only when the source explicitly supports Primary response, Primary non-response, or Acquired resistance. A single PD does not prove Acquired resistance.
+Output: {{"records":[{{"Sample ID":"GSM...","Patient ID":"...","Therapeutic regimen recorded in the data source":"...","Therapeutic regimen":"...","Additional information about the therapeutic regimen":"...","Drug type":"...","Administration dosage":"...","Cancer subtype recorded in the data source":"...","Cancer subtype":"...","Primary or Metastatic":"...","Additional information about the cancer":"...","Original response status":"...","Response group":"...","Response group category":"..."}}]}}. Cover the current batch exactly once and never return an out-of-batch GSM.
+Input: {_json(context)}"""
+
+
+def gsm_facts_prompt_en(context: dict[str, Any]) -> str:
+    return f"""{COMMON_EN}
+Task: extract nine local facts from exactly one GSM. Use only this GSM; do not borrow from the GSE, paper abstract, or other GSM. If unknown, retain the GSM and write `unknown: <specific reason>`.
+Field rules:
+- Sampling time: normalize spelling, case, and structure. Common forms include Baseline, Screening, Pre-treatment, Pre-dose, Pre-infusion, On-treatment, Post-treatment, Post-dose, Post-infusion, Follow-up, Relapse, Progression, Acquired resistance, and Cycle N Day N. For example, `post treatment day 7` becomes `Post-treatment: Day 7`. Do not convert numbers or units or calculate date differences (`7 days` stays `7 days`; `24 hours` stays `24 hours`). Preserve D7 or T2 when the reference event is unclear.
+- Sampling location: record the most specific actual sampling site explicitly supplied, such as Lung tumor, Axillary lymph node, Peripheral blood, or Bone marrow aspirate. Do not infer from cancer type or put post-processing cell populations here. Only explicit PBMC/PBMCs/peripheral blood mononuclear cell(s) permits Peripheral blood for both location fields; this exception does not include whole blood or buffy coat.
+- Sampling location category: give a coarse category based on actual material, e.g. Tumor tissue, Non-tumor tissue, Peripheral blood, Bone marrow, Lymph node, Ascites, Pleural effusion, Other body fluid, Cell culture, Organoid/tissue culture, or Other biological material. Do not substitute cancer type.
+- Sampling cell: record the cells or population initially obtained from the material and used as downstream input, e.g. PBMC, BMMC, tumor cell suspension, or nuclei; do not use the final sorted population or clustering results.
+- Cell sorting: record pre-library sorting, enrichment, depletion, and final loaded population, e.g. FACS-sorted live CD45+ cells or MACS-enriched CD8+ T cells. Write `No sorting; whole-cell suspension` only when explicitly stated; otherwise use `unknown: this GSM does not describe pre-library sorting or enrichment`.
+- Number of cells in the sample: record an explicit cell count; prefer after-QC, then loaded, and retain the source qualifier. Do not divide GSE totals or calculate.
+- Technology: identify the original technology and output a standard name, e.g. 10x Genomics Chromium, Smart-seq2, Microwell-seq, Drop-seq, inDrop, CEL-seq2, Seq-Well, or BD Rhapsody. Preserve an explicitly supplied assay/read/chemistry version; without evidence use only the technology family. Do not put Illumina instruments, instrument models, or GPL IDs here; Platform is generated by code.
+- Age: record the donor or animal age for this GSM with original value, unit, and wording; do not use cohort ranges or other GSMs.
+- Sequencing method: record the data modality or detection method supported by this GSM's library, source, and description fields.
+Output: {{"Sampling time":"...","Sampling location":"...","Sampling location category":"...","Sampling cell":"...","Cell sorting":"...","Number of cells in the sample":"...","Technology":"...","Age":"...","Sequencing method":"..."}}.
+Current GSM: {_json(context)}"""

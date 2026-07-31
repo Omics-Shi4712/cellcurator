@@ -17,6 +17,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--gse-ids", nargs="+")
     parser.add_argument("--output-dir")
     parser.add_argument("--cache-dir")
+    parser.add_argument("--language", "-l", choices=("zh", "en"), default="zh",
+                        help="output language for model-generated fields (default: zh)")
     parser.add_argument("--no-progress", action="store_true")
     return parser.parse_args()
 
@@ -37,7 +39,7 @@ def main(args: argparse.Namespace) -> None:
                                    "max_output_tokens": cfg.llm.max_output_tokens},
                                   callbacks=[handler] if handler is not None else [])
     # LangGraph 中 Stage 1（按 GSE 识别设计）和 Stage 2（按 GSM 抽取事实）会并行执行。
-    graph = build_graph(inputs, runner, build_registry(), max_concurrency=cfg.execution.max_concurrency)
+    graph = build_graph(inputs, runner, build_registry(args.language), max_concurrency=cfg.execution.max_concurrency)
     config = {"configurable": {"max_concurrency": cfg.execution.max_concurrency},
               "max_concurrency": cfg.execution.max_concurrency}
     if handler is not None:

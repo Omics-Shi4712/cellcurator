@@ -22,7 +22,11 @@ from .models import (
     ExperimentDesign, GSMFacts, RelationshipResult,
     SAMPLE_INFO_COLUMNS,
 )
-from .prompts import assignment_prompt, compression_prompt, discovery_prompt, gsm_facts_prompt, relationship_prompt
+from .prompts import (
+    assignment_prompt, assignment_prompt_en, compression_prompt, compression_prompt_en,
+    discovery_prompt, discovery_prompt_en, gsm_facts_prompt, gsm_facts_prompt_en,
+    relationship_prompt, relationship_prompt_en,
+)
 from .tasks import StructuredTaskRunner, TaskRegistry, TaskSpec, TokenPolicy
 from .validation import (
     make_design_id, validate_assignment_coverage, validate_relationships,
@@ -137,18 +141,21 @@ def _prompt_chunks(records: list[dict[str, Any]], spec: TaskSpec[Any],
     return chunks
 
 
-def build_registry() -> TaskRegistry:
+def build_registry(language: str = "zh") -> TaskRegistry:
     """注册生产流程使用的全部结构化模型任务。
 
     Returns:
         包含压缩、设计发现、成员分配、关系抽取和事实抽取任务的注册表。
     """
-    registry = TaskRegistry()
-    registry.register(TaskSpec("compress_gsm_design_evidence", DesignSummaryBatch, compression_prompt, TokenPolicy(18000, 8000, 100)))
-    registry.register(TaskSpec("discover_experiment_designs", DesignDiscoveryResult, discovery_prompt, TokenPolicy(24000, 12000, 500)))
-    registry.register(TaskSpec("assign_gsms_to_designs", AssignmentResult, assignment_prompt, TokenPolicy(18000, 10000, 100)))
-    registry.register(TaskSpec("extract_design_relationships", RelationshipResult, relationship_prompt, TokenPolicy(18000, 12000, 10)))
-    registry.register(TaskSpec("extract_gsm_facts", GSMFacts, gsm_facts_prompt, TokenPolicy(16000, 4000, 1)))
+    if language not in {"zh", "en"}:
+        raise ValueError("language must be 'zh' or 'en'")
+    registry = TaskRegistry(language)
+    prompt = language == "en"
+    registry.register(TaskSpec("compress_gsm_design_evidence", DesignSummaryBatch, compression_prompt_en if prompt else compression_prompt, TokenPolicy(18000, 8000, 100)))
+    registry.register(TaskSpec("discover_experiment_designs", DesignDiscoveryResult, discovery_prompt_en if prompt else discovery_prompt, TokenPolicy(24000, 12000, 500)))
+    registry.register(TaskSpec("assign_gsms_to_designs", AssignmentResult, assignment_prompt_en if prompt else assignment_prompt, TokenPolicy(18000, 10000, 100)))
+    registry.register(TaskSpec("extract_design_relationships", RelationshipResult, relationship_prompt_en if prompt else relationship_prompt, TokenPolicy(18000, 12000, 10)))
+    registry.register(TaskSpec("extract_gsm_facts", GSMFacts, gsm_facts_prompt_en if prompt else gsm_facts_prompt, TokenPolicy(16000, 4000, 1)))
     return registry
 
 
@@ -245,7 +252,8 @@ def run_gse(gse_id: str, inputs: ExtractionInputs, runner: StructuredTaskRunner,
         # Stage 1A：先尝试直接识别设计；超预算时压缩每个 GSM 的设计证据。
         discovery_context: dict[str, Any] = {"gse": context, "gsms": cards}
         assignment_cards = cards
-        if (len(discovery_prompt(discovery_context).encode("utf-8")) + 3) // 4 > registry.get("discover_experiment_designs").token_policy.max_input_tokens:
+        discovery_spec = registry.get("discover_experiment_designs")
+        if (len(discovery_spec.prompt_builder(discovery_context).encode("utf-8")) + 3) // 4 > discovery_spec.token_policy.max_input_tokens:
             # 摘要只替换长元数据，原始 title 由代码重新挂载，避免模型改写样本标识线索。
             summaries = []
             summary_spec = registry.get("compress_gsm_design_evidence")
@@ -356,7 +364,7 @@ def run_gse(gse_id: str, inputs: ExtractionInputs, runner: StructuredTaskRunner,
         return out
 
 
-def _unknown_facts(reason: str) -> dict[str, str]:
+def _unknown_facts(reason: str, language: str = "zh") -> dict[str, str]:
     """为失败的单 GSM 事实任务生成完整占位字段。
 
     Args:
@@ -368,7 +376,7 @@ def _unknown_facts(reason: str) -> dict[str, str]:
     return {key: f"unknown: {reason}" for key in ("Sampling time", "Sampling location", "Sampling location category", "Sampling cell", "Cell sorting", "Number of cells in the sample", "Technology", "Age", "Sequencing method")}
 
 
-def _unknown_relationship(sample_id: str, reason: str) -> dict[str, str]:
+def _unknown_relationship(sample_id: str, reason: str, language: str = "zh") -> dict[str, str]:
     """为关系抽取失败的样本生成完整占位字段。
 
     Args:
@@ -426,7 +434,7 @@ def _platform(metadata: dict[str, Any]) -> str:
     return ": ".join(parts) if parts else "unknown: 当前GSM未提供测序平台信息"
 
 
-def merge_rows(inputs: ExtractionInputs, gse_results: dict[str, GSEResult], facts: dict[str, GSMFacts | Exception]) -> list[dict[str, str]]:
+def merge_rows(inputs: ExtractionInputs, gse_results: dict[str, GSEResult], facts: dict[str, GSMFacts | Exception], language: str = "zh") -> list[dict[str, str]]:
     """将 include 设计和单 GSM 事实合并为最终表格行。
 
     Args:
@@ -449,11 +457,11 @@ def merge_rows(inputs: ExtractionInputs, gse_results: dict[str, GSEResult], fact
             for gsm_id in item.members:
                 # Stage 1 已纳入设计的 GSM 必须保留；单个任务失败或字段未知时使用 unknown 占位。
                 fact_value = facts.get(gsm_id)
-                fact = fact_value if isinstance(fact_value, GSMFacts) else GSMFacts.model_validate(_unknown_facts("GSM事实抽取失败"))
-                relation = item.relations.get(gsm_id) or _unknown_relationship(gsm_id, "关系字段任务请求失败")
+                fact = fact_value if isinstance(fact_value, GSMFacts) else GSMFacts.model_validate(_unknown_facts("GSM fact extraction failed" if language == "en" else "GSM事实抽取失败", language))
+                relation = item.relations.get(gsm_id) or _unknown_relationship(gsm_id, "relationship task request failed" if language == "en" else "关系字段任务请求失败", language)
                 metadata = inputs.gsm_cache[gsm_id]
-                pubmed = _joined_metadata(inputs.gse_cache[gse_id].get("pubmed_ids"), "GEO未提供PubMed ID")
-                species = _joined_metadata(metadata.get("organism") or metadata.get("organism_ch1"), "当前GSM未提供物种")
+                pubmed = _joined_metadata(inputs.gse_cache[gse_id].get("pubmed_ids"), "GEO did not provide a PubMed ID" if language == "en" else "GEO未提供PubMed ID")
+                species = _joined_metadata(metadata.get("organism") or metadata.get("organism_ch1"), "current GSM has no species" if language == "en" else "当前GSM未提供物种")
                 # 模型字段与确定性字段在此唯一汇合；固定空列只用于兼容 scCT-DB 契约。
                 row = {
                     "scCT-DB dataset ID": "",
@@ -580,7 +588,7 @@ def build_graph(inputs: ExtractionInputs, runner: StructuredTaskRunner, registry
             包含最终 ``rows`` 的状态增量。
         """
         # 两个阶段都完成后，按 GSM 和设计关系拼接最终行。
-        return {"rows": merge_rows(inputs, state["gse_results"], state["facts"])}
+        return {"rows": merge_rows(inputs, state["gse_results"], state["facts"], registry.language)}
 
     # prepare 完成后两分支并行；LangGraph 只在二者都完成时触发确定性合并。
     graph = StateGraph(PipelineState)

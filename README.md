@@ -88,6 +88,16 @@ uv run python extract_sample_info.py \
   --gse-ids GSE116481 GSE147989
 ```
 
+使用英文提示词并输出英文自然语言字段：
+
+```bash
+uv run python extract_sample_info.py \
+  --project data_projects/<name> \
+  --language en
+```
+
+`--language` 可选 `zh` 或 `en`，默认使用中文提示词和中文输出；英文模式要求模型生成的自然语言字段和 unknown 原因使用英文，数据库 ID 与标准技术名保持规范写法。
+
 可用 `--cache-dir` 和 `--output-dir` 覆盖默认目录。主要产物为：
 
 ```text

@@ -55,7 +55,8 @@ class TaskSpec(Generic[OutputT]):
 class TaskRegistry:
     """显式任务注册表，避免运行时动态扫描导致任务契约不透明。"""
 
-    def __init__(self) -> None:
+    def __init__(self, language: str = "zh") -> None:
+        self.language = language
         self._items: dict[str, TaskSpec[Any]] = {}
 
     def register(self, spec: TaskSpec[Any]) -> None:
