@@ -90,6 +90,12 @@ def _collect_papers(gse_id: str, inputs: ExtractionInputs) -> tuple[list[dict[st
     return papers, warnings
 
 
+def _validate_paper_id(result: PaperBrief, pmid: str) -> None:
+    """简报必须归属输入 PMID，防止模型幻觉的 paper_id 串到其他论文。"""
+    if result.paper_id != pmid:
+        raise ValueError(f"paper_id {result.paper_id} does not match PMID {pmid}")
+
+
 def _compress_papers(
     gse_id: str,
     papers: list[dict[str, Any]],
@@ -112,7 +118,10 @@ def _compress_papers(
     warnings: list[str] = []
     for paper in papers:
         try:
-            result = runner.run(spec, paper, f"{gse_id}/{paper['pmid']}", paper)
+            result = runner.run(
+                spec, paper, f"{gse_id}/{paper['pmid']}", paper,
+                lambda r, pmid=paper["pmid"]: _validate_paper_id(r, pmid),
+            )
             briefs.append({"paper_id": result.paper_id, "brief": result.brief})
         except Exception as exc:
             warnings.append(f"论文 {paper['pmid']} 压缩失败：{exc}")

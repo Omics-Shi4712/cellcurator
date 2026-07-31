@@ -11,8 +11,8 @@ from pydantic import BaseModel, ValidationError
 from extraction.config import ExecutionSettings
 from extraction.inputs import ExtractionInputs, load_extraction_inputs
 from extraction.judge import build_judge_registry, judge_prompt, run_judge, write_judge_result
-from extraction.models import AssignmentResult, GSMFacts, RelationshipResult, SAMPLE_INFO_COLUMNS
-from extraction.pipeline import DesignResult, GSEResult, _prompt_chunks, build_graph, build_registry, merge_rows, write_outputs
+from extraction.models import AssignmentResult, GSMFacts, PaperBrief, RelationshipResult, SAMPLE_INFO_COLUMNS
+from extraction.pipeline import DesignResult, GSEResult, _compress_papers, _prompt_chunks, build_graph, build_registry, merge_rows, write_outputs
 from extraction.tasks import StructuredTaskRunner
 from extraction.validation import validate_assignment_coverage
 
@@ -143,6 +143,28 @@ def test_run_gse_injects_paper_briefs_into_relationship_prompt(tmp_path):
     assert "队列级背景" in relation_prompts[0]
     assert "anti-PD-1" in relation_prompts[0]
     assert result["rows"][0]["Reference(Pubmed ID)"] == "123"
+
+
+def test_compress_papers_rejects_mismatched_paper_id():
+    """模型返回的 paper_id 与输入 PMID 不符时，简报被丢弃并产生警告。"""
+
+    class Runner:
+        def run(self, spec, context, entity_id, source_metadata, validator):
+            result = PaperBrief(paper_id="999", brief="队列简报")
+            validator(result)
+            return result
+
+    papers = [{
+        "pmid": "123", "title": "T", "abstract": "A",
+        "journal": "J", "year": "2020",
+    }]
+
+    briefs, warnings = _compress_papers("GSE1", papers, Runner(), build_registry())
+
+    assert briefs == []
+    assert len(warnings) == 1
+    assert "论文 123 压缩失败" in warnings[0]
+    assert "paper_id 999 does not match PMID 123" in warnings[0]
 
 
 def test_run_gse_missing_paper_records_warning(tmp_path):
