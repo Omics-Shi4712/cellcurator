@@ -60,6 +60,65 @@ def _card(gsm_id: str, metadata: dict[str, Any], fields: tuple[str, ...] = DESIG
     return {"gsm_id": gsm_id, **values}
 
 
+def _collect_papers(gse_id: str, inputs: ExtractionInputs) -> tuple[list[dict[str, Any]], list[str]]:
+    """收集当前 GSE 关联且摘要已缓存的论文，同时报告摘要缺失。
+
+    Args:
+        gse_id: 当前数据集的 GSE 编号。
+        inputs: 已加载的 GSE/GSM/PubMed 缓存及官方成员关系。
+
+    Returns:
+        (论文记录列表, 摘要缺失警告列表)。缺失摘要的 PMID 只进警告，
+        不进入论文记录，抽取阶段不联网补救。
+    """
+    pmids = inputs.gse_cache[gse_id].get("pubmed_ids") or []
+    papers: list[dict[str, Any]] = []
+    warnings: list[str] = []
+    for pmid in pmids:
+        pmid_str = str(pmid)
+        record = inputs.pubmed_cache.get(pmid_str)
+        if not record or not record.get("abstract"):
+            warnings.append(f"论文 {pmid_str} 摘要缺失，已跳过（请先运行 query 阶段补全）")
+            continue
+        papers.append({
+            "pmid": pmid_str,
+            "title": record.get("title", ""),
+            "abstract": record.get("abstract", ""),
+            "journal": record.get("journal", ""),
+            "year": record.get("year", ""),
+        })
+    return papers, warnings
+
+
+def _compress_papers(
+    gse_id: str,
+    papers: list[dict[str, Any]],
+    runner: StructuredTaskRunner,
+    registry: TaskRegistry,
+) -> tuple[list[dict[str, str]], list[str]]:
+    """逐篇压缩论文摘要为简报；单篇失败降级跳过并报告。
+
+    Args:
+        gse_id: 当前数据集的 GSE 编号，用于构造缓存身份。
+        papers: ``_collect_papers`` 返回的论文记录。
+        runner: 负责模型调用、结构解析和缓存的任务执行器。
+        registry: 生产任务配置注册表。
+
+    Returns:
+        (简报列表, 压缩失败警告列表)。简报元素含 ``paper_id`` 与 ``brief``。
+    """
+    spec = registry.get("compress_paper_evidence")
+    briefs: list[dict[str, str]] = []
+    warnings: list[str] = []
+    for paper in papers:
+        try:
+            result = runner.run(spec, paper, f"{gse_id}/{paper['pmid']}", paper)
+            briefs.append({"paper_id": result.paper_id, "brief": result.brief})
+        except Exception as exc:
+            warnings.append(f"论文 {paper['pmid']} 压缩失败：{exc}")
+    return briefs, warnings
+
+
 def _gse_context(gse_id: str, metadata: dict[str, Any]) -> dict[str, Any]:
     """从 GSE 元数据中构造设计任务所需的上下文输入。
 
@@ -180,6 +239,7 @@ class GSEResult:
     designs: list[DesignResult] = field(default_factory=list)
     unassigned: list[dict[str, str]] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
+    paper_warnings: list[str] = field(default_factory=list)
     fatal: bool = False
 
 
@@ -249,8 +309,13 @@ def run_gse(gse_id: str, inputs: ExtractionInputs, runner: StructuredTaskRunner,
         失败时返回 ``fatal=True`` 的结果，不向外抛出异常。
     """
     out = GSEResult(gse_id)
-    context, cards = _model_input(gse_id, inputs)
     try:
+        # 论文压缩不依赖设计结果，先于 Stage 1A 执行；缺失与失败都只降级。
+        papers, paper_warnings = _collect_papers(gse_id, inputs)
+        out.paper_warnings.extend(paper_warnings)
+        paper_briefs, compress_warnings = _compress_papers(gse_id, papers, runner, registry)
+        out.paper_warnings.extend(compress_warnings)
+        context, cards = _model_input(gse_id, inputs)
         # Stage 1A：先尝试直接识别设计；超预算时压缩每个 GSM 的设计证据。
         discovery_context: dict[str, Any] = {"gse": context, "gsms": cards}
         assignment_cards = cards
@@ -333,6 +398,7 @@ def run_gse(gse_id: str, inputs: ExtractionInputs, runner: StructuredTaskRunner,
             relation_base_context = {
                 "gse": context,
                 "design": {**design, "design_id": design_id},
+                "paper_briefs": paper_briefs,
             }
             # 关系任务每批最多处理 10 个 GSM，并继续受输入 token 预算限制。
             relation_chunks = _prompt_chunks(

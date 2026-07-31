@@ -53,6 +53,8 @@ class FakeModel:
 
     def response(self, schema, prompt):
         self.calls.append((schema.__name__, prompt))
+        if schema.__name__ == "PaperBrief":
+            return {"paper_id": "123", "brief": "队列为转移性NSCLC患者，接受anti-PD-1治疗，ORR 30%。"}
         if schema.__name__ == "DesignDiscoveryResult":
             return {"gse_summary": "A549 Drug A baseline and 24 h", "designs": [{
                 "subject_model_scope": "A549", "intervention_arm": "Drug A",
@@ -125,6 +127,32 @@ def test_graph_merges_35_columns_and_writes_csv(tmp_path):
     assert path.exists() and path.read_text().splitlines()[0].split(",") == EXPECTED_SAMPLE_INFO_COLUMNS
     discovery_prompts = [prompt for name, prompt in model.calls if name == "DesignDiscoveryResult"]
     assert discovery_prompts and '"organism": "Homo sapiens"' in discovery_prompts[0]
+
+
+def test_run_gse_injects_paper_briefs_into_relationship_prompt(tmp_path):
+    cache = write_cache(tmp_path)
+    (cache / "pubmed_cache.json").write_text(json.dumps({
+        "123": {"pmid": "123", "title": "Paper", "abstract": "Abstract with cohort info"},
+    }), encoding="utf-8")
+    inputs = load_extraction_inputs(cache, ["GSE1"])
+    model = FakeModel()
+    runner = StructuredTaskRunner(model, tmp_path / "work", TEST_EXECUTION, {"model": "fake"})
+    result = build_graph(inputs, runner, build_registry()).invoke({})
+    relation_prompts = [prompt for name, prompt in model.calls if name == "RelationshipResult"]
+    assert relation_prompts, "关系字段任务应被执行"
+    assert "队列级背景" in relation_prompts[0]
+    assert "anti-PD-1" in relation_prompts[0]
+    assert result["rows"][0]["Reference(Pubmed ID)"] == "123"
+
+
+def test_run_gse_missing_paper_records_warning(tmp_path):
+    cache = write_cache(tmp_path)  # GSE1 有 pubmed_ids ["123"] 但无 pubmed_cache.json
+    inputs = load_extraction_inputs(cache, ["GSE1"])
+    model = FakeModel()
+    runner = StructuredTaskRunner(model, tmp_path / "work", TEST_EXECUTION, {"model": "fake"})
+    result = build_graph(inputs, runner, build_registry()).invoke({})
+    assert result["gse_results"]["GSE1"].paper_warnings
+    assert "摘要缺失" in result["gse_results"]["GSE1"].paper_warnings[0]
 
 
 def test_merge_never_writes_excluded_or_uncertain_designs(tmp_path):
