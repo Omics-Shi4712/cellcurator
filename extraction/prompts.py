@@ -27,6 +27,38 @@ def compression_prompt(context: dict[str, Any]) -> str:
 输入：{_json(context)}"""
 
 
+def paper_compression_prompt(context: dict[str, Any]) -> str:
+    """把单篇论文摘要压缩为关系字段可用的队列级简报。"""
+    return f"""{COMMON}
+任务：把输入论文摘要压缩成 100~300 字的中文简报，只保留关系字段所需的队列级信息。
+简报必须包含：
+1. 队列设计：患者群/动物模型/细胞系及研究类型；
+2. 干预方案：治疗药物、剂量、途径、周期；
+3. 癌种：规范癌种名；
+4. 疗效：响应率、PFS/OS 等；
+5. 可识别的对象编号：如 Patient 1/2/3 的映射。
+明确排除：不写测序技术、平台、批次等 GSM 级细节。
+凡摘要未明确提到的字段不补全、不推测。
+输出：{{"paper_id":"PMID编号","brief":"100~300字简报"}}。
+输入：{_json(context)}"""
+
+
+def paper_compression_prompt_en(context: dict[str, Any]) -> str:
+    """Compress a single paper abstract into a cohort-level brief for relationship fields."""
+    return f"""{COMMON_EN}
+Task: compress the input paper abstract into a 100-300 word English brief containing only cohort-level facts needed for relationship fields.
+The brief must include:
+1. Cohort design: patient population / animal model / cell line and study type;
+2. Intervention: drug, dose, route, cycle;
+3. Cancer subtype: normalized name;
+4. Response: response rate, PFS/OS, etc.;
+5. Identifiable subject IDs: e.g. Patient 1/2/3 mapping.
+Explicitly exclude: sequencing technology, platform, batch and other GSM-level details.
+Do not fill in or infer facts the abstract does not state.
+Output: {{"paper_id":"PMID","brief":"100-300 word brief"}}.
+Input: {_json(context)}"""
+
+
 def discovery_prompt(context: dict[str, Any]) -> str:
     """识别独立时序设计并决定其主表准入状态。"""
     return f"""{COMMON}

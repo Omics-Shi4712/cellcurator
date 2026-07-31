@@ -235,6 +235,22 @@ def test_gsm_facts_prompt_allows_explicit_pbmc_as_peripheral_blood_location():
     assert "whole blood、buffy coat" in prompt
 
 
+def test_paper_compression_prompt_and_registry():
+    registry = build_registry()
+    spec = registry.get("compress_paper_evidence")
+    prompt = spec.prompt_builder({"pmid": "123", "title": "T", "abstract": "A", "journal": "J", "year": "2020"})
+    assert "队列设计" in prompt
+    assert "100~300 字" in prompt
+    assert spec.output_model.__name__ == "PaperBrief"
+
+
+def test_paper_compression_prompt_en():
+    registry = build_registry("en")
+    spec = registry.get("compress_paper_evidence")
+    prompt = spec.prompt_builder({"pmid": "123", "abstract": "A"})
+    assert "cohort-level" in prompt
+
+
 def test_prompt_chunks_apply_task_record_limit():
     spec = build_registry().get("assign_gsms_to_designs")
     records = [{"gsm_id": f"GSM{index}"} for index in range(205)]

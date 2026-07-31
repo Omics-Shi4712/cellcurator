@@ -19,12 +19,13 @@ from pydantic import TypeAdapter
 from .inputs import ExtractionInputs
 from .models import (
     AssignmentResult, DesignDiscoveryResult, DesignSummaryBatch,
-    ExperimentDesign, GSMFacts, RelationshipResult,
+    ExperimentDesign, GSMFacts, PaperBrief, RelationshipResult,
     SAMPLE_INFO_COLUMNS,
 )
 from .prompts import (
     assignment_prompt, assignment_prompt_en, compression_prompt, compression_prompt_en,
     discovery_prompt, discovery_prompt_en, gsm_facts_prompt, gsm_facts_prompt_en,
+    paper_compression_prompt, paper_compression_prompt_en,
     relationship_prompt, relationship_prompt_en,
 )
 from .tasks import StructuredTaskRunner, TaskRegistry, TaskSpec, TokenPolicy
@@ -156,6 +157,7 @@ def build_registry(language: str = "zh") -> TaskRegistry:
     registry.register(TaskSpec("assign_gsms_to_designs", AssignmentResult, assignment_prompt_en if prompt else assignment_prompt, TokenPolicy(18000, 10000, 100)))
     registry.register(TaskSpec("extract_design_relationships", RelationshipResult, relationship_prompt_en if prompt else relationship_prompt, TokenPolicy(18000, 12000, 10)))
     registry.register(TaskSpec("extract_gsm_facts", GSMFacts, gsm_facts_prompt_en if prompt else gsm_facts_prompt, TokenPolicy(16000, 4000, 1)))
+    registry.register(TaskSpec("compress_paper_evidence", PaperBrief, paper_compression_prompt_en if prompt else paper_compression_prompt, TokenPolicy(8000, 600, 1)))
     return registry
 
 
