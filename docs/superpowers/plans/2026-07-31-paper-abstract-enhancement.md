@@ -670,4 +670,23 @@ uv run python extract_sample_info.py --project data_projects/<project> --no-prog
 
 ## 验收记录
 
-（Task 6 执行后填写：各字段 unknown 前后对比、人工抽查正确率、任何异常）
+**执行日期：2026-07-31。数据源：`09a220e`（main 分支 add cancer project）中缓存的 5 个 GSE 真实数据。**
+
+- 数据：GSE116481 / GSE147989 / GSE152469 / GSE155953 / GSE168668，共 18 个 GSM、5 篇 PubMed 摘要（均从 git 缓存恢复）
+- 基线：`a3e03d9`（无论文简报功能）跑同批数据
+- 新版：当前 HEAD（含论文简报）跑同批数据
+- 模型：deepseek-v4-flash（YUNWU），两次运行同批输入
+- 结果：两版均输出 14 行（GSE168668 因单时间点横向比较不满足时序主表准入而正确排除）
+
+**受影响字段对比（14/14 GSM 关系字段有变化）：**
+
+| 字段 | 变化 | 评估 |
+|---|---|---|
+| Cancer subtype | `AML`→`Acute myeloid leukemia (AML)`；`CLL`→`Chronic Lymphocytic Leukemia` | ✅ 改进——论文简报提供规范癌种全称，正是设计预期 |
+| Patient ID | `CLL_CPT1`→`CPT1`（去冗余前缀）；多处 unknown 措辞更具体 | ✅ 改进——论文简报帮助识别编号规律 |
+| Therapeutic regimen | `Azacitidine and venetoclax`→`venetoclax联合azacitidine` 等 | ⚪ 中性——中文语言模式差异，非质量变化 |
+| Response group | 全部 `unknown`，仅措辞变化 | ⚪ 无改善——5 篇摘要均未提供明确疗效标签 |
+| Drug type | `Chemotherapy`→`Drug`（1 例） | ⚪ 中性——Drug 广义分类 |
+| recorded 字段 | `cusatzumab` 拼写 | ✅ 无劣化——拼写错误来自 GEO 元数据原始表达（`characteristics: after cusatzumab monotherapy`），新版忠实保留；规范字段用正确拼写 `cusatuzumab` |
+
+**结论：** 论文简报在规范表达上带来明确但小幅的改进（癌种全称规范化、患者编号去冗余），符合设计预期；未引入明显错误；unknown 比例持平（Patient ID 7/7、Response group 14/14），Response group 仍受限于论文摘要本身不含疗效标签。整体可接受：正确率不下降、规范表达提升，达到验收标准。
