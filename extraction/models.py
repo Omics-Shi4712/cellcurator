@@ -144,6 +144,13 @@ class GSMFacts(JsonModel):
     age: str = Field(alias="Age")
     sequencing_method: str = Field(alias="Sequencing method")
 
+
+class PaperBrief(JsonModel):
+    """单篇论文的压缩简报，供关系字段任务引用。"""
+
+    paper_id: str
+    brief: str
+
 # ---- 内部缓存引用与事后 Judge 模型 --------------------------------------
 
 class JudgeVerdict(JsonModel):

@@ -5,7 +5,7 @@ from __future__ import annotations
 import csv
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Sequence
 
@@ -20,6 +20,7 @@ class ExtractionInputs:
     gsm_cache: dict[str, dict[str, Any]]
     official_gsms: dict[str, tuple[str, ...]]
     entry_paths: dict[str, tuple[str, ...]]
+    pubmed_cache: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
 def _json(path: Path) -> dict[str, Any]:
@@ -46,6 +47,8 @@ def load_extraction_inputs(cache_dir: Path, gse_ids: Sequence[str]) -> Extractio
     """加载缓存，并把 SuperSeries 展开到真正包含官方 GSM 的叶子 GSE。"""
     gse_cache = _json(cache_dir / "gse_cache.json")
     gsm_cache = _json(cache_dir / "gsm_cache.json")
+    pubmed_cache_path = cache_dir / "pubmed_cache.json"
+    pubmed_cache = _json(pubmed_cache_path) if pubmed_cache_path.exists() else {}
     entries = tuple(sorted(set(gse_ids)))
     if not entries:
         raise ValueError("no target GSE IDs were selected")
@@ -85,4 +88,4 @@ def load_extraction_inputs(cache_dir: Path, gse_ids: Sequence[str]) -> Extractio
         if missing_gsm:
             raise ValueError(f"GSM cache is missing official samples: {', '.join(missing_gsm)}")
         official[gse] = ids
-    return ExtractionInputs(tuple(sorted(paths)), entries, gse_cache, gsm_cache, official, paths)
+    return ExtractionInputs(tuple(sorted(paths)), entries, gse_cache, gsm_cache, official, paths, pubmed_cache)

@@ -84,6 +84,21 @@ def write_cache(tmp_path: Path):
     return cache
 
 
+def test_load_extraction_inputs_reads_pubmed_cache(tmp_path):
+    cache = write_cache(tmp_path)
+    (cache / "pubmed_cache.json").write_text(json.dumps({
+        "123": {"pmid": "123", "title": "Paper title", "abstract": "Abstract text"},
+    }), encoding="utf-8")
+    inputs = load_extraction_inputs(cache, ["GSE1"])
+    assert inputs.pubmed_cache["123"]["abstract"] == "Abstract text"
+
+
+def test_load_extraction_inputs_without_pubmed_cache(tmp_path):
+    cache = write_cache(tmp_path)
+    inputs = load_extraction_inputs(cache, ["GSE1"])
+    assert inputs.pubmed_cache == {}
+
+
 def test_super_series_and_cache(tmp_path):
     cache = tmp_path / "cache"
     cache.mkdir()
