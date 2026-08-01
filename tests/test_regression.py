@@ -8,19 +8,24 @@ from typing import Any
 
 import pytest
 
+from extraction.inputs import ExtractionInputs
 from extraction.models import (
+    GSMFacts,
     JudgeInput,
     JudgeMetricResult,
     JudgeResult,
     JudgeVerdict,
 )
 from extraction.regression import (
+    APPLICATION_VERSION,
+    build_e2e_cases,
     load_regression_cases,
     run_regression,
     save_baseline,
     stable_input_hash,
     compare_baseline,
 )
+from extraction.pipeline import DesignResult, GSEResult
 
 
 def valid_case_dict(entity_id: str, **overrides: Any) -> dict[str, Any]:
@@ -305,3 +310,106 @@ def test_baseline_compare_reports_no_material_regression_for_identical_scores(tm
     assert comparison.changed_input_cases == []
     assert comparison.finding_delta == {}
     assert comparison.human_review_delta == 0
+
+
+def test_build_e2e_cases_preserves_official_order_and_serializes_results():
+    inputs = ExtractionInputs(
+        gse_ids=("GSE1",),
+        entry_gse_ids=("GSE1",),
+        gse_cache={
+            "GSE1": {
+                "title": "dataset",
+                "summary": "summary",
+                "overall_design": "overall design",
+                "sample_ids": ["GSM2", "GSM1"],
+            }
+        },
+        gsm_cache={
+            "GSM2": {"title": "second", "characteristics": ["treated"]},
+            "GSM1": {"title": "first", "characteristics": ["baseline"]},
+        },
+        official_gsms={"GSE1": ("GSM2", "GSM1")},
+        entry_paths={"GSE1": ("GSE1",)},
+    )
+    design = {
+        "design_key": "D1",
+        "design_id": "GSE1_D1",
+        "subject_model_scope": "cell line",
+        "intervention_arm": "Drug A",
+        "time_relationship": "baseline and 24 h",
+        "pairing_description": "paired",
+        "experiment_design": "Drug A time course",
+        "assignment_criteria": "matching titles",
+        "shared_baseline_criteria": "same model",
+        "emt_relevance": "No",
+        "status": "include",
+        "status_reason": None,
+    }
+    gse_result = GSEResult(
+        "GSE1",
+        gse_summary="dataset summary",
+        designs=[
+            DesignResult(
+                design,
+                ["GSM2", "GSM1"],
+                relations={
+                    "GSM2": {"Sample ID": "GSM2", "Patient ID": "model-2"},
+                    "GSM1": {"Sample ID": "GSM1", "Patient ID": "model-1"},
+                },
+            )
+        ],
+        unassigned=[{"gsm_id": "GSMX", "reason": "not in a design"}],
+    )
+    fact = GSMFacts(
+        **{
+            "Sampling time": "Baseline",
+            "Sampling location": "Cell culture",
+            "Sampling location category": "Cell culture",
+            "Sampling cell": "cell line",
+            "Cell sorting": "not reported",
+            "Number of cells in the sample": "unknown: not reported",
+            "Technology": "10x Genomics",
+            "Age": "unknown: cell line",
+            "Sequencing method": "scRNA-seq",
+        }
+    )
+    graph_result = {
+        "gse_results": {"GSE1": gse_result},
+        "facts": {"GSM2": fact, "GSM1": fact},
+        "paper_briefs": {"GSE1": [{"paper_id": "123", "brief": "paper brief"}]},
+    }
+
+    cases = build_e2e_cases(inputs, graph_result)
+
+    assert [(case.task_name, case.entity_id) for case in cases] == [
+        ("discover_experiment_designs", "GSE1"),
+        ("assign_gsms_to_designs", "GSE1"),
+        ("extract_design_relationships", "GSE1/GSE1_D1"),
+        ("extract_gsm_facts", "GSM2"),
+        ("extract_gsm_facts", "GSM1"),
+    ]
+    assert all(case.source_prompt_version == APPLICATION_VERSION for case in cases)
+    assert all(json.loads(json.dumps(case.model_dump(mode="json"))) for case in cases)
+
+    discovery = cases[0]
+    assert [card["gsm_id"] for card in discovery.evidence["gsms"]] == ["GSM2", "GSM1"]
+    assert "members" not in discovery.candidate_output["designs"][0]
+    assert discovery.candidate_output["designs"][0]["design_key"] not in discovery.candidate_output["designs"][0]
+
+    assignment = cases[1]
+    assert [card["gsm_id"] for card in assignment.evidence["gsms"]] == ["GSM2", "GSM1"]
+    assert assignment.candidate_output["design_assignments"] == [
+        {"design_key": "D1", "gsm_ids": ["GSM2", "GSM1"]}
+    ]
+    assert assignment.candidate_output["unassigned_gsms"] == [
+        {"gsm_id": "GSMX", "reason": "not in a design"}
+    ]
+
+    relation = cases[2]
+    assert relation.evidence["paper_briefs"] == [{"paper_id": "123", "brief": "paper brief"}]
+    assert [card["gsm_id"] for card in relation.evidence["member_gsms"]] == ["GSM2", "GSM1"]
+
+    fact_cases = cases[3:]
+    assert [case.entity_id for case in fact_cases] == ["GSM2", "GSM1"]
+    assert all("member_gsms" not in case.evidence for case in fact_cases)
+    assert all(set(case.evidence) == {"gsm_id", "title", "characteristics", "source_name", "description", "treatment_protocol", "growth_protocol", "organism", "extract_protocol", "data_processing", "molecule", "library_source", "library_selection", "library_strategy"} for case in fact_cases)

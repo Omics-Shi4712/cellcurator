@@ -31,6 +31,46 @@ class DeepEvalEvaluator(Protocol):
 
     def evaluate(self, case: JudgeInput, *, run_mode: str = "input") -> JudgeResult: ...
 from .models import JudgeInput, JudgeMetricResult, JudgeResult, JudgeVerdict
+from .inputs import ExtractionInputs
+from .pipeline import FACT_FIELDS, GSEResult, _card, _gse_context
+
+APPLICATION_VERSION = "cellcurator-v2"
+
+
+def build_e2e_cases(inputs: ExtractionInputs, graph_result: dict[str, Any]) -> list[JudgeInput]:
+    """Turn one extraction graph snapshot into replayable, bounded Judge cases."""
+    cases: list[JudgeInput] = []
+    gse_results = graph_result.get("gse_results", {})
+    facts = graph_result.get("facts", {})
+    papers = graph_result.get("paper_briefs", {})
+    for gse in inputs.gse_ids:
+        context = _gse_context(gse, inputs.gse_cache[gse])
+        gsm_ids = list(inputs.official_gsms.get(gse, ()))
+        cards = [_card(gsm, inputs.gsm_cache[gsm]) for gsm in gsm_ids]
+        result: GSEResult = gse_results[gse]
+        designs = [{k: v for k, v in d.design.items() if k != "members"} for d in result.designs]
+        cases.append(JudgeInput(task_name="discover_experiment_designs", entity_id=gse,
+            evidence={"gse": context, "gsms": cards},
+            candidate_output={"gse_summary": result.gse_summary, "designs": designs},
+            source_prompt_version=APPLICATION_VERSION))
+        cases.append(JudgeInput(task_name="assign_gsms_to_designs", entity_id=gse,
+            evidence={"gse": context, "designs": designs, "gsms": cards},
+            candidate_output={"design_assignments": [{"design_key": d.design["design_key"], "gsm_ids": d.members} for d in result.designs],
+                              "unassigned_gsms": result.unassigned}, source_prompt_version=APPLICATION_VERSION))
+        for d in result.designs:
+            members = list(d.members)
+            evidence = {"gse": context, "design": {k: v for k, v in d.design.items() if k != "members"},
+                        "member_gsms": [_card(gsm, inputs.gsm_cache[gsm]) for gsm in members]}
+            if papers.get(gse): evidence["paper_briefs"] = papers[gse]
+            cases.append(JudgeInput(task_name="extract_design_relationships", entity_id=f"{gse}/{d.design['design_id']}",
+                evidence=evidence, candidate_output=d.relations, source_prompt_version=APPLICATION_VERSION))
+    for gsm in (gsm for gse in inputs.gse_ids for gsm in inputs.official_gsms.get(gse, ())):
+        fact = facts.get(gsm)
+        if fact is None or isinstance(fact, Exception): continue
+        cases.append(JudgeInput(task_name="extract_gsm_facts", entity_id=gsm,
+            evidence=_card(gsm, inputs.gsm_cache[gsm], FACT_FIELDS),
+            candidate_output=_dump(fact), source_prompt_version=APPLICATION_VERSION))
+    return cases
 
 
 def _dump(value: Any) -> Any:

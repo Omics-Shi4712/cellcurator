@@ -117,7 +117,7 @@ output/
 
 模型字段证据不足时使用 `unknown: <具体原因>`。仅用于兼容 scCT-DB、当前版本明确不抽取或映射的字段保留空字符串。详细契约见 [sample_info_v2_design.md](docs/sample_info_v2_design.md) 和 [sample_info_v2_field_spec.md](docs/sample_info_v2_field_spec.md)。
 
-## 3. 运行事后 Judge
+## 3. 运行本地 DeepEval Judge 与回归
 
 Judge 不修改正式 CSV，只对单个已保存任务结果进行事后评估。输入 JSON 需要包含 `task_name`、`entity_id`、`evidence` 和 `candidate_output`：
 
@@ -127,7 +127,25 @@ uv run python evaluate_sample_info.py \
   --output-dir data_projects/<name>/output
 ```
 
-Judge 结果写入 `output/.sample_info_work/v2/judge_results/`，评分和执行报告保存在本地。
+DeepEval 仅在本地运行，使用现有 YUNWU-backed `LLM_*` 环境变量，不需要 Langfuse、Confident AI 或其他远程服务。Judge 不修改正式 `sample_info.csv`；结果和执行报告保存在 `output/.sample_info_work/v2/`。
+
+批量输入回归：
+
+```bash
+uv run python evaluate_sample_info.py --batch path/to/cases.json \
+  --save-baseline initial --output-dir data_projects/<name>/output
+uv run python evaluate_sample_info.py --batch path/to/cases.json \
+  --baseline initial --output-dir data_projects/<name>/output
+```
+
+端到端回归会从项目缓存重新运行抽取并构造可重放用例：
+
+```bash
+uv run python evaluate_sample_info.py --project data_projects/<name> --e2e \
+  [--gse-ids GSE1 GSE2] --output-dir data_projects/<name>/output
+```
+
+回归用例、结果、摘要和 baseline 比较报告位于 `.sample_info_work/v2/regression_runs/` 与 `.sample_info_work/v2/baselines/`。没有人工标签时，报告表示相对漂移和风险，不代表准确率。
 
 ## 4. 转换表达矩阵
 

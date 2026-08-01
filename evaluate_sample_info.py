@@ -3,54 +3,80 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from extraction.config import load_config
 from extraction.deepeval_judge import build_deepeval_evaluator
-from extraction.judge import (
-    run_judge,
-    write_judge_result,
-)
+from extraction.inputs import load_extraction_inputs, resolve_gse_ids
+from extraction.judge import run_judge, write_judge_result
 from extraction.llm import create_chat_model
+from extraction.pipeline import build_graph, build_registry
+from extraction.regression import (build_e2e_cases, compare_baseline, load_regression_cases,
+                                    run_regression, save_baseline)
+from extraction.tasks import StructuredTaskRunner
 
 
-def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Run a post-hoc LLM Judge for one extraction task")
-    parser.add_argument("--input", required=True, help="JSON file with task_name/entity_id/evidence/candidate_output")
+def parse_args(argv=None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Run the local sample-info Judge")
+    parser.add_argument("--input")
+    parser.add_argument("--batch")
+    parser.add_argument("--project")
+    parser.add_argument("--e2e", action="store_true")
+    parser.add_argument("--gse-ids", nargs="+")
+    parser.add_argument("--save-baseline")
+    parser.add_argument("--baseline")
     parser.add_argument("--output-dir", required=True)
-    return parser.parse_args()
+    args = parser.parse_args(argv)
+    selected = sum(bool(x) for x in (args.input, args.batch, args.e2e))
+    invalid = bool(selected != 1 or (args.input and (args.batch or args.project or args.e2e)))
+    invalid |= bool(args.batch and (args.project or args.e2e))
+    invalid |= bool(args.save_baseline and args.baseline)
+    invalid |= bool(args.project and not args.e2e)
+    invalid |= bool(args.e2e and not args.project)
+    invalid |= bool(args.gse_ids and not args.e2e)
+    if invalid:
+        parser.error("invalid mode or option combination")
+    return args
 
 
-def main(args: argparse.Namespace) -> None:
-    payload = json.loads(Path(args.input).read_text(encoding="utf-8"))
-    for key in ("task_name", "entity_id", "evidence", "candidate_output"):
-        if key not in payload:
-            raise ValueError(f"input missing {key}")
-    cfg = load_config()
+def _regression(args, cases, cfg, output_dir, run_mode):
     model = create_chat_model(cfg.llm)
-    output_dir = Path(args.output_dir).expanduser().resolve()
     evaluator = build_deepeval_evaluator(model, cfg.llm.model)
-    result = run_judge(payload["task_name"], payload["entity_id"], payload["evidence"],
-                       payload["candidate_output"], evaluator, cfg.llm.model,
-                       payload.get("source_prompt_version", "unknown"))
-    output_dir.mkdir(parents=True, exist_ok=True)
-    (output_dir / "execution_report.json").write_text(
-        json.dumps(
-            {
-                "run_mode": result.details.run_mode,
-                "task_name": result.task_name,
-                "entity_id": result.entity_id,
-                "model": result.model,
-                "verdict": result.verdict.model_dump(mode="json"),
-                "details": result.details.model_dump(mode="json"),
-            },
-            ensure_ascii=False,
-            indent=2,
-        ),
-        encoding="utf-8",
-    )
-    path = write_judge_result(result, output_dir)
-    print(f"Saved Judge result to {path}")
+    run = run_regression(cases, evaluator, output_dir, max_concurrency=cfg.execution.max_concurrency, run_mode=run_mode)
+    if args.save_baseline:
+        print(f"Saved baseline to {save_baseline(run, output_dir, args.save_baseline)}")
+    elif args.baseline:
+        path = output_dir / ".sample_info_work" / "v2" / "baselines" / args.baseline
+        comparison = compare_baseline(run, path)
+        print(f"{comparison.status}: {comparison.report_path}")
+    return 0
+
+
+def main(args: argparse.Namespace) -> int:
+    output_dir = Path(args.output_dir).expanduser().resolve()
+    if args.input:
+        payload = json.loads(Path(args.input).read_text(encoding="utf-8"))
+        for key in ("task_name", "entity_id", "evidence", "candidate_output"):
+            if key not in payload: raise ValueError(f"input missing {key}")
+        cfg = load_config(); model = create_chat_model(cfg.llm)
+        result = run_judge(payload["task_name"], payload["entity_id"], payload["evidence"], payload["candidate_output"],
+                            build_deepeval_evaluator(model, cfg.llm.model), cfg.llm.model, payload.get("source_prompt_version", "unknown"))
+        output_dir.mkdir(parents=True, exist_ok=True)
+        (output_dir / "execution_report.json").write_text(json.dumps({"run_mode": result.details.run_mode, "task_name": result.task_name, "entity_id": result.entity_id, "model": result.model, "verdict": result.verdict.model_dump(mode="json"), "details": result.details.model_dump(mode="json")}, ensure_ascii=False, indent=2), encoding="utf-8")
+        print(f"Saved Judge result to {write_judge_result(result, output_dir)}")
+        return 0
+    cfg = load_config()
+    if args.batch:
+        return _regression(args, load_regression_cases(Path(args.batch)), cfg, output_dir, "input")
+    project = Path(args.project).expanduser().resolve()
+    ids = resolve_gse_ids(project / "output" / "mapping.csv", args.gse_ids)
+    inputs = load_extraction_inputs(project / "cache", ids)
+    with TemporaryDirectory(prefix="sample-info-e2e-") as temp:
+        model = create_chat_model(cfg.llm)
+        runner = StructuredTaskRunner(model, Path(temp) / "task_results", cfg.execution, {"model": cfg.llm.model, "base_url": cfg.llm.base_url, "max_output_tokens": cfg.llm.max_output_tokens})
+        result = build_graph(inputs, runner, build_registry("zh"), max_concurrency=cfg.execution.max_concurrency).invoke({}, {"max_concurrency": cfg.execution.max_concurrency})
+        return _regression(args, build_e2e_cases(inputs, result), cfg, output_dir, "e2e")
 
 
 if __name__ == "__main__":
-    main(parse_args())
+    raise SystemExit(main(parse_args()))
