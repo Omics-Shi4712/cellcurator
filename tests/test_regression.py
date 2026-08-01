@@ -312,8 +312,8 @@ def test_baseline_compare_reports_no_material_regression_for_identical_scores(tm
     assert comparison.human_review_delta == 0
 
 
-def test_build_e2e_cases_preserves_official_order_and_serializes_results():
-    inputs = ExtractionInputs(
+def _e2e_inputs() -> ExtractionInputs:
+    return ExtractionInputs(
         gse_ids=("GSE1",),
         entry_gse_ids=("GSE1",),
         gse_cache={
@@ -331,6 +331,9 @@ def test_build_e2e_cases_preserves_official_order_and_serializes_results():
         official_gsms={"GSE1": ("GSM2", "GSM1")},
         entry_paths={"GSE1": ("GSE1",)},
     )
+
+
+def _e2e_gse_result() -> GSEResult:
     design = {
         "design_key": "D1",
         "design_id": "GSE1_D1",
@@ -345,7 +348,7 @@ def test_build_e2e_cases_preserves_official_order_and_serializes_results():
         "status": "include",
         "status_reason": None,
     }
-    gse_result = GSEResult(
+    return GSEResult(
         "GSE1",
         gse_summary="dataset summary",
         designs=[
@@ -359,7 +362,13 @@ def test_build_e2e_cases_preserves_official_order_and_serializes_results():
             )
         ],
         unassigned=[{"gsm_id": "GSMX", "reason": "not in a design"}],
+        paper_briefs=[{"paper_id": "123", "brief": "paper brief"}],
     )
+
+
+def test_build_e2e_cases_preserves_official_order_and_serializes_results():
+    inputs = _e2e_inputs()
+    gse_result = _e2e_gse_result()
     fact = GSMFacts(
         **{
             "Sampling time": "Baseline",
@@ -373,10 +382,10 @@ def test_build_e2e_cases_preserves_official_order_and_serializes_results():
             "Sequencing method": "scRNA-seq",
         }
     )
+    # 生产形状：压缩简报随 GSEResult 走，而不是顶层 graph 键。
     graph_result = {
         "gse_results": {"GSE1": gse_result},
         "facts": {"GSM2": fact, "GSM1": fact},
-        "paper_briefs": {"GSE1": [{"paper_id": "123", "brief": "paper brief"}]},
     }
 
     cases = build_e2e_cases(inputs, graph_result)
@@ -413,3 +422,20 @@ def test_build_e2e_cases_preserves_official_order_and_serializes_results():
     assert [case.entity_id for case in fact_cases] == ["GSM2", "GSM1"]
     assert all("member_gsms" not in case.evidence for case in fact_cases)
     assert all(set(case.evidence) == {"gsm_id", "title", "characteristics", "source_name", "description", "treatment_protocol", "growth_protocol", "organism", "extract_protocol", "data_processing", "molecule", "library_source", "library_selection", "library_strategy"} for case in fact_cases)
+
+
+def test_build_e2e_cases_falls_back_to_legacy_top_level_paper_briefs():
+    inputs = _e2e_inputs()
+    gse_result = _e2e_gse_result()
+    gse_result.paper_briefs = []  # 旧图快照：GSEResult 不带简报，只存在顶层键
+    graph_result = {
+        "gse_results": {"GSE1": gse_result},
+        "facts": {},
+        "paper_briefs": {"GSE1": [{"paper_id": "123", "brief": "paper brief"}]},
+    }
+
+    cases = build_e2e_cases(inputs, graph_result)
+
+    relation = cases[2]
+    assert relation.task_name == "extract_design_relationships"
+    assert relation.evidence["paper_briefs"] == [{"paper_id": "123", "brief": "paper brief"}]

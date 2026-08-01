@@ -247,6 +247,7 @@ class GSEResult:
     unassigned: list[dict[str, str]] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
     paper_warnings: list[str] = field(default_factory=list)
+    paper_briefs: list[dict[str, str]] = field(default_factory=list)
     fatal: bool = False
 
 
@@ -321,6 +322,7 @@ def run_gse(gse_id: str, inputs: ExtractionInputs, runner: StructuredTaskRunner,
         papers, paper_warnings = _collect_papers(gse_id, inputs)
         out.paper_warnings.extend(paper_warnings)
         paper_briefs, compress_warnings = _compress_papers(gse_id, papers, runner, registry)
+        out.paper_briefs = paper_briefs
         out.paper_warnings.extend(compress_warnings)
         context, cards = _model_input(gse_id, inputs)
         # Stage 1A：先尝试直接识别设计；超预算时压缩每个 GSM 的设计证据。

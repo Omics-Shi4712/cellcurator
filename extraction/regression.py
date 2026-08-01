@@ -42,7 +42,8 @@ def build_e2e_cases(inputs: ExtractionInputs, graph_result: dict[str, Any]) -> l
     cases: list[JudgeInput] = []
     gse_results = graph_result.get("gse_results", {})
     facts = graph_result.get("facts", {})
-    papers = graph_result.get("paper_briefs", {})
+    # 生产路径把压缩简报放在 GSEResult 上；兼容旧版顶层 graph 键，仅在结果缺失时回退。
+    legacy_papers = graph_result.get("paper_briefs") or {}
     for gse in inputs.gse_ids:
         context = _gse_context(gse, inputs.gse_cache[gse])
         gsm_ids = list(inputs.official_gsms.get(gse, ()))
@@ -61,7 +62,8 @@ def build_e2e_cases(inputs: ExtractionInputs, graph_result: dict[str, Any]) -> l
             members = list(d.members)
             evidence = {"gse": context, "design": {k: v for k, v in d.design.items() if k != "members"},
                         "member_gsms": [_card(gsm, inputs.gsm_cache[gsm]) for gsm in members]}
-            if papers.get(gse): evidence["paper_briefs"] = papers[gse]
+            briefs = result.paper_briefs or legacy_papers.get(gse)
+            if briefs: evidence["paper_briefs"] = briefs
             cases.append(JudgeInput(task_name="extract_design_relationships", entity_id=f"{gse}/{d.design['design_id']}",
                 evidence=evidence, candidate_output=d.relations, source_prompt_version=APPLICATION_VERSION))
     for gsm in (gsm for gse in inputs.gse_ids for gsm in inputs.official_gsms.get(gse, ())):

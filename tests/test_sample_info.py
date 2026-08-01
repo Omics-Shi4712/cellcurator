@@ -23,6 +23,7 @@ from extraction.models import (
     SAMPLE_INFO_COLUMNS,
 )
 from extraction.pipeline import DesignResult, GSEResult, _compress_papers, _prompt_chunks, build_graph, build_registry, merge_rows, write_outputs
+from extraction.regression import build_e2e_cases
 from extraction.tasks import StructuredTaskRunner
 from extraction.validation import validate_assignment_coverage
 
@@ -182,6 +183,25 @@ def test_run_gse_injects_paper_briefs_into_relationship_prompt(tmp_path):
     assert "队列级背景" in relation_prompts[0]
     assert "anti-PD-1" in relation_prompts[0]
     assert result["rows"][0]["Reference(Pubmed ID)"] == "123"
+
+
+def test_run_gse_result_paper_briefs_reach_relation_e2e_case(tmp_path):
+    """生产路径：run_gse/build_graph 结果把压缩简报带到关系类 Judge 用例。"""
+    cache = write_cache(tmp_path)
+    (cache / "pubmed_cache.json").write_text(json.dumps({
+        "123": {"pmid": "123", "title": "Paper", "abstract": "Abstract with cohort info"},
+    }), encoding="utf-8")
+    inputs = load_extraction_inputs(cache, ["GSE1"])
+    model = FakeModel()
+    runner = StructuredTaskRunner(model, tmp_path / "work", TEST_EXECUTION, {"model": "fake"})
+    graph_result = build_graph(inputs, runner, build_registry()).invoke({})
+
+    assert graph_result["gse_results"]["GSE1"].paper_briefs
+    assert graph_result["gse_results"]["GSE1"].paper_briefs[0]["paper_id"] == "123"
+
+    cases = build_e2e_cases(inputs, graph_result)
+    relation = next(case for case in cases if case.task_name == "extract_design_relationships")
+    assert relation.evidence["paper_briefs"] == graph_result["gse_results"]["GSE1"].paper_briefs
 
 
 def test_compress_papers_rejects_mismatched_paper_id():
