@@ -157,7 +157,7 @@ class JudgeVerdict(JsonModel):
     """事后大模型裁判的统一判决与评分。"""
 
     verdict: Literal["pass", "partial", "fail", "uncertain"]
-    score: float = Field(ge=0, le=1)
+    score: float | None = Field(default=None, ge=0, le=1)
     reasons: list[str] = Field(min_length=1)
     error_tags: list[str] = Field(default_factory=list)
     needs_human_review: bool
@@ -174,6 +174,20 @@ class JudgeInput(JsonModel):
     source_prompt_version: str = "unknown"
 
 
+class JudgeMetricResult(JsonModel):
+    """DeepEval 原始指标、确定性检查与可重放输入的审计详情。"""
+
+    geval_score: float | None = Field(default=None, ge=0, le=1)
+    geval_reason: str | None = None
+    faithfulness_score: float | None = Field(default=None, ge=0, le=1)
+    faithfulness_reason: str | None = None
+    combined_score: float | None = Field(default=None, ge=0, le=1)
+    deterministic_findings: list[dict[str, Any]] = Field(default_factory=list)
+    deepeval_version: str
+    run_mode: str = "single"
+    input_hash: str
+
+
 class JudgeResult(JsonModel):
     """带任务、模型和版本信息的完整 Judge 结果。"""
 
@@ -183,3 +197,5 @@ class JudgeResult(JsonModel):
     rubric_version: str
     model: str
     judge_prompt_version: str
+    details: JudgeMetricResult
+    input_snapshot: JudgeInput
