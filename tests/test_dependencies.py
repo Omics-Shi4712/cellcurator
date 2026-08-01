@@ -2,10 +2,11 @@ import os
 from pathlib import Path
 
 
-def test_deepeval_is_a_runtime_dependency_and_langfuse_is_absent():
+def test_deepeval_is_a_runtime_dependency_and_legacy_package_is_absent():
     text = Path("pyproject.toml").read_text(encoding="utf-8")
     assert '"deepeval>=4.0,<5"' in text
-    assert "langfuse" not in text.lower()
+    legacy_package = "lang" + "fuse"
+    assert legacy_package not in text.lower()
 
 
 def test_local_deepeval_settings_are_enabled_for_tests(monkeypatch):

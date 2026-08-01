@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import csv
-import contextvars
 import os
 import tempfile
 import threading
@@ -175,8 +174,7 @@ def _bounded_parallel_map(items: list[ItemT], worker: Callable[[ItemT], ResultT]
 
     # 每个阶段独立管理线程生命周期；共享 limiter 防止两阶段并发数相加。
     with ThreadPoolExecutor(max_workers=min(max_concurrency, len(items))) as executor:
-        # 为每个任务复制当前观测上下文，使 Langfuse/LangChain trace 在并发后仍能关联父节点。
-        futures = [executor.submit(contextvars.copy_context().run, guarded, item) for item in items]
+        futures = [executor.submit(guarded, item) for item in items]
         return {item: future.result() for item, future in zip(items, futures, strict=True)}
 
 

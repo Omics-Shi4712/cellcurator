@@ -32,7 +32,7 @@ export YUNWU_API_KEY="实际 API Key"
 
 程序会把 `.env` 中的 `${YUNWU_API_KEY}` 展开为对应环境变量的真实值。也可以直接在进程环境变量中设置 `LLM_API_KEY` 等字段；进程环境变量优先于 `.env`。
 
-Langfuse 为可选能力。设置 `LANGFUSE_HOST`、`LANGFUSE_PUBLIC_KEY` 和 `LANGFUSE_SECRET_KEY` 后，模型调用会写入 trace；未配置时不影响抽取。
+DeepEval Judge 仅使用本地结果和现有 `LLM_*` 配置，不需要额外的观测服务配置。
 
 NCBI 查询使用的邮箱、API key 和并发参数仍在 `settings.py` 中配置。
 
@@ -127,7 +127,7 @@ uv run python evaluate_sample_info.py \
   --output-dir data_projects/<name>/output
 ```
 
-Judge 结果写入 `output/.sample_info_work/v2/judge_results/`，并在 Langfuse 可用时发布评分。
+Judge 结果写入 `output/.sample_info_work/v2/judge_results/`，评分和执行报告保存在本地。
 
 ## 4. 转换表达矩阵
 

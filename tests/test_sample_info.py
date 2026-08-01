@@ -10,8 +10,18 @@ from pydantic import BaseModel, ValidationError
 
 from extraction.config import ExecutionSettings
 from extraction.inputs import ExtractionInputs, load_extraction_inputs
-from extraction.judge import build_judge_registry, judge_prompt, run_judge, write_judge_result
-from extraction.models import AssignmentResult, GSMFacts, PaperBrief, RelationshipResult, SAMPLE_INFO_COLUMNS
+from extraction.judge import JUDGE_TASKS, judge_prompt, run_judge, write_judge_result
+from extraction.models import (
+    AssignmentResult,
+    GSMFacts,
+    JudgeInput,
+    JudgeMetricResult,
+    JudgeResult,
+    JudgeVerdict,
+    PaperBrief,
+    RelationshipResult,
+    SAMPLE_INFO_COLUMNS,
+)
 from extraction.pipeline import DesignResult, GSEResult, _compress_papers, _prompt_chunks, build_graph, build_registry, merge_rows, write_outputs
 from extraction.tasks import StructuredTaskRunner
 from extraction.validation import validate_assignment_coverage
@@ -73,6 +83,35 @@ class FakeModel:
             time = "Baseline" if "GSM1" in prompt else "24 h"
             return {"Sampling time": time, "Sampling location": "Cell culture", "Sampling location category": "细胞培养物", "Sampling cell": "A549", "Cell sorting": "unknown: GSM元数据未说明是否分选", "Number of cells in the sample": "unknown: 当前GSM未提供细胞数", "Technology": "10x Genomics", "Age": "unknown: 细胞系没有供体年龄属性", "Sequencing method": "scRNA-seq"}
         raise AssertionError(schema)
+
+
+class FakeJudgeEvaluator:
+    """Minimal evaluator fake that preserves the DeepEval adapter boundary."""
+
+    task_definitions = {name: object() for name in JUDGE_TASKS}
+    model_name = "fake"
+
+    def evaluate(self, payload: JudgeInput, *, run_mode: str = "single") -> JudgeResult:
+        return JudgeResult(
+            task_name=payload.task_name,
+            entity_id=payload.entity_id,
+            verdict=JudgeVerdict(
+                verdict="partial",
+                score=0.5,
+                reasons=["fake evaluator result"],
+                error_tags=[],
+                needs_human_review=True,
+            ),
+            rubric_version=payload.rubric_version,
+            model=self.model_name,
+            judge_prompt_version="fake-v1",
+            details=JudgeMetricResult(
+                deepeval_version="fake",
+                run_mode=run_mode,
+                input_hash="fake-input-hash",
+            ),
+            input_snapshot=payload,
+        )
 
 
 def write_cache(tmp_path: Path):
@@ -535,16 +574,15 @@ def test_task_model_failure_retry_is_visible(tmp_path):
     assert report["by_task"]["transport"]["model_call"] == 1
 
 
-def test_judge_is_posthoc_and_returns_structured_verdict(tmp_path):
-    class JudgeModel:
-        def with_structured_output(self, schema, include_raw=True):
-            class Runnable:
-                def invoke(inner, prompt):
-                    return {"parsed": {"verdict": "partial", "score": 0.5, "reasons": ["时间阶段证据不足"], "error_tags": ["time_axis"], "needs_human_review": True}}
-            return Runnable()
-    runner = StructuredTaskRunner(JudgeModel(), tmp_path / "judge", TEST_EXECUTION,
-                                  {"model": "fake", "role": "judge"})
-    result = run_judge("discover_experiment_designs", "GSE1", {"title": "evidence"}, {"status": "include"}, runner, build_judge_registry(), "fake")
+def test_judge_is_posthoc_and_returns_structured_verdict():
+    result = run_judge(
+        "discover_experiment_designs",
+        "GSE1",
+        {"title": "evidence"},
+        {"status": "include"},
+        FakeJudgeEvaluator(),
+        "fake",
+    )
     assert result.verdict.verdict == "partial"
     assert result.verdict.needs_human_review is True
 
@@ -570,15 +608,14 @@ def test_judge_rubrics_and_artifact_paths_follow_v2_contract(tmp_path):
         assert term in facts
     assert "单位换算" in facts
 
-    class JudgeModel:
-        def with_structured_output(self, schema, include_raw=True):
-            class Runnable:
-                def invoke(inner, prompt):
-                    return {"parsed": {"verdict": "pass", "score": 1, "reasons": ["ok"], "error_tags": [], "needs_human_review": False}}
-            return Runnable()
-
-    runner = StructuredTaskRunner(JudgeModel(), tmp_path / "judge", TEST_EXECUTION, {"model": "fake"})
-    result = run_judge("extract_gsm_facts", "GSM1", {}, {}, runner, build_judge_registry(), "fake")
+    result = run_judge(
+        "extract_gsm_facts",
+        "GSM1",
+        {},
+        {},
+        FakeJudgeEvaluator(),
+        "fake",
+    )
     judge_path = write_judge_result(result, tmp_path / "out")
     assert ".sample_info_work/v2/judge_results" in judge_path.as_posix()
     assert '.sample_info_work" / "v2" / "task_results"' in Path("extract_sample_info.py").read_text(encoding="utf-8")

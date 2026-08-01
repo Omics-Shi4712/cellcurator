@@ -140,6 +140,22 @@ def serialize_evaluation_value(value: Any) -> str:
     )
 
 
+def judge_prompt(context: dict[str, Any]) -> str:
+    """Return the task rubric and fixed evaluation steps for compatibility callers."""
+    task_name = context["task_name"]
+    definition = TASK_DEFINITIONS.get(task_name)
+    if definition is None:
+        raise ValueError(f"no judge rubric for task: {task_name}")
+    steps = "\n".join(f"{index}. {step}" for index, step in enumerate(definition.evaluation_steps, 1))
+    return (
+        "你是一个严格的 GEO 单细胞元数据抽取质量评审员。只依据提供的证据，不使用外部知识。\n"
+        f"任务：{task_name}\n"
+        f"评审标准：{definition.criteria}\n"
+        f"固定评估步骤：\n{steps}\n"
+        f"输入：{serialize_evaluation_value(context)}"
+    )
+
+
 def _normalize_response(response: Any) -> Any:
     """Extract the useful value from common LangChain and structured responses."""
     if hasattr(response, "content"):

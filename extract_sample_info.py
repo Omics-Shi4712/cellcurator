@@ -6,7 +6,7 @@ from pathlib import Path
 
 from extraction.config import load_config
 from extraction.inputs import load_extraction_inputs, resolve_gse_ids
-from extraction.llm import create_chat_model, optional_langfuse_handler
+from extraction.llm import create_chat_model
 from extraction.pipeline import build_graph, build_registry, write_outputs
 from extraction.tasks import StructuredTaskRunner
 
@@ -32,18 +32,14 @@ def main(args: argparse.Namespace) -> None:
     inputs = load_extraction_inputs(cache_dir, gse_ids)
     cfg = load_config()
     model = create_chat_model(cfg.llm)
-    handler = optional_langfuse_handler()
     work_dir = output_dir / ".sample_info_work" / "v2" / "task_results"
     runner = StructuredTaskRunner(model, work_dir, cfg.execution,
                                   {"model": cfg.llm.model, "base_url": cfg.llm.base_url,
-                                   "max_output_tokens": cfg.llm.max_output_tokens},
-                                  callbacks=[handler] if handler is not None else [])
+                                   "max_output_tokens": cfg.llm.max_output_tokens})
     # LangGraph 中 Stage 1（按 GSE 识别设计）和 Stage 2（按 GSM 抽取事实）会并行执行。
     graph = build_graph(inputs, runner, build_registry(args.language), max_concurrency=cfg.execution.max_concurrency)
     config = {"configurable": {"max_concurrency": cfg.execution.max_concurrency},
               "max_concurrency": cfg.execution.max_concurrency}
-    if handler is not None:
-        config["callbacks"] = [handler]
     # 当前使用非流式 invoke：节点完成后才返回，因此大请求期间不会持续输出 token。
     try:
         result = graph.invoke({}, config)
@@ -89,11 +85,6 @@ def main(args: argparse.Namespace) -> None:
         lines.extend(["## 未分配 GSM", "", *unassigned_lines, "", "## 已分配但未进入主表的 GSM", "", *excluded_lines, "", "## 论文摘要缺失", "", *paper_warning_lines, "", "## Stage 2 字段提示", "", *(fact_warnings or ["无"]), "", "## 执行错误", "", *error_lines, ""])
         (reports_dir / f"{gse_id}.md").write_text("\n".join(lines), encoding="utf-8")
     print(f"Saved {len(result['rows'])} rows to {csv_path}")
-    if handler is not None:
-        try:
-            handler.client.flush()
-        except Exception:
-            pass
 
 
 if __name__ == "__main__":

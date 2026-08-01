@@ -5,14 +5,12 @@ import json
 from pathlib import Path
 
 from extraction.config import load_config
+from extraction.deepeval_judge import build_deepeval_evaluator
 from extraction.judge import (
-    build_judge_registry,
-    publish_langfuse_scores,
     run_judge,
     write_judge_result,
 )
-from extraction.llm import create_chat_model, optional_langfuse_handler
-from extraction.tasks import StructuredTaskRunner
+from extraction.llm import create_chat_model
 
 
 def parse_args() -> argparse.Namespace:
@@ -30,24 +28,28 @@ def main(args: argparse.Namespace) -> None:
     cfg = load_config()
     model = create_chat_model(cfg.llm)
     output_dir = Path(args.output_dir).expanduser().resolve()
-    handler = optional_langfuse_handler()
-    runner = StructuredTaskRunner(model, output_dir / ".sample_info_work" / "v2" / "judge_results",
-                                  cfg.execution,
-                                  {"model": cfg.llm.model, "base_url": cfg.llm.base_url,
-                                   "role": "judge"},
-                                  callbacks=[handler] if handler else [],
-                                  run_name=f"judge_{payload['task_name']}", tags=["judge", payload["task_name"]])
+    evaluator = build_deepeval_evaluator(model, cfg.llm.model)
     result = run_judge(payload["task_name"], payload["entity_id"], payload["evidence"],
-                       payload["candidate_output"], runner, build_judge_registry(), cfg.llm.model,
+                       payload["candidate_output"], evaluator, cfg.llm.model,
                        payload.get("source_prompt_version", "unknown"))
     output_dir.mkdir(parents=True, exist_ok=True)
     (output_dir / "execution_report.json").write_text(
-        json.dumps(runner.execution_report(), ensure_ascii=False, indent=2), encoding="utf-8"
+        json.dumps(
+            {
+                "run_mode": result.details.run_mode,
+                "task_name": result.task_name,
+                "entity_id": result.entity_id,
+                "model": result.model,
+                "verdict": result.verdict.model_dump(mode="json"),
+                "details": result.details.model_dump(mode="json"),
+            },
+            ensure_ascii=False,
+            indent=2,
+        ),
+        encoding="utf-8",
     )
     path = write_judge_result(result, output_dir)
-    published = publish_langfuse_scores(result)
     print(f"Saved Judge result to {path}")
-    print(f"Published Langfuse scores: {'yes' if published else 'no'}")
 
 
 if __name__ == "__main__":
