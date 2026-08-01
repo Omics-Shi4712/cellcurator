@@ -6,6 +6,7 @@ import hashlib
 import json
 import platform
 import uuid
+from importlib.metadata import PackageNotFoundError, version
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
@@ -17,6 +18,9 @@ from .deepeval_judge import (
     FAITHFULNESS_WEIGHT,
     GEVAL_WEIGHT,
     PASS_SCORE_THRESHOLD,
+    PASS_FAITHFULNESS_THRESHOLD,
+    PARTIAL_SCORE_THRESHOLD,
+    DISAGREEMENT_THRESHOLD,
     TASK_DEFINITIONS,
 )
 from typing import Protocol
@@ -33,9 +37,12 @@ def _dump(value: Any) -> Any:
     return value.model_dump(mode="json", by_alias=True) if hasattr(value, "model_dump") else value
 
 
+def _canonical_json(value: Any) -> str:
+    return json.dumps(_dump(value), ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+
 def stable_input_hash(value: JudgeInput) -> str:
-    raw = json.dumps(_dump(value), ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
-    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+    return hashlib.sha256(_canonical_json(value).encode("utf-8")).hexdigest()
 
 
 def load_regression_cases(path: Path) -> list[JudgeInput]:
@@ -106,7 +113,7 @@ def _average(values: list[float | None]) -> float | None:
 
 def _summary(results: list[JudgeResult], errors: list[str]) -> RegressionSummary:
     verdicts = Counter(r.verdict.verdict for r in results)
-    findings = Counter(f.get("type", f.get("code", "unknown")) for r in results for f in r.details.deterministic_findings)
+    findings = Counter(f.get("tag", "unknown") for r in results for f in r.details.deterministic_findings)
     return RegressionSummary(len(results), _average([r.details.combined_score for r in results]),
         _average([r.details.geval_score for r in results]), _average([r.details.faithfulness_score for r in results]),
         dict(verdicts), verdicts.get("uncertain", 0), sum(r.verdict.needs_human_review for r in results),
@@ -117,25 +124,33 @@ def run_regression(cases: Sequence[JudgeInput], evaluator: DeepEvalEvaluator, ou
     if max_concurrency < 1:
         raise ValueError("max_concurrency must be at least 1")
     cases = list(cases)
-    errors: list[str] = []
-    def execute(case: JudgeInput) -> JudgeResult:
+    def execute(index_case: tuple[int, JudgeInput]) -> tuple[int, JudgeResult, str | None]:
+        index, case = index_case
         try:
-            return evaluator.evaluate(case, run_mode=run_mode)
+            return index, evaluator.evaluate(case, run_mode=run_mode), None
         except Exception as exc:
-            errors.append(f"{case.task_name}/{case.entity_id}: {exc}")
-            return JudgeResult(task_name=case.task_name, entity_id=case.entity_id,
+            result = JudgeResult(task_name=case.task_name, entity_id=case.entity_id,
                 verdict=JudgeVerdict(verdict="uncertain", score=None, reasons=["evaluator error"], error_tags=["model_error"], needs_human_review=True),
                 rubric_version=case.rubric_version, model=getattr(evaluator, "model_name", "unknown"),
                 judge_prompt_version="unknown", details=JudgeMetricResult(deepeval_version="unknown", run_mode=run_mode, input_hash=stable_input_hash(case)), input_snapshot=case)
+            return index, result, f"{case.task_name}/{case.entity_id}: {exc}"
     with ThreadPoolExecutor(max_workers=max_concurrency) as pool:
-        results = list(pool.map(execute, cases))
+        outcomes = list(pool.map(execute, enumerate(cases)))
+    outcomes.sort(key=lambda item: item[0])
+    results = [item[1] for item in outcomes]
+    errors = [item[2] for item in outcomes if item[2] is not None]
     run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ") + "-" + uuid.uuid4().hex[:8]
     artifact = Path(output_dir) / ".sample_info_work" / "v2" / "regression_runs" / run_id
     artifact.mkdir(parents=True, exist_ok=False)
     summary = _summary(results, errors)
     (artifact / "cases.json").write_text(json.dumps([_dump(c) for c in cases], ensure_ascii=False, indent=2), encoding="utf-8")
     (artifact / "results.json").write_text(json.dumps([_dump(r) for r in results], ensure_ascii=False, indent=2), encoding="utf-8")
-    report = asdict(summary) | {"run_id": run_id, "total_cases": summary.total_cases, "result_paths": [f"results.json#{i}" for i in range(len(results))]}
+    result_paths = []
+    for index, result in enumerate(results):
+        result_path = artifact / f"result-{index:04d}-{result.entity_id}.json"
+        result_path.write_text(json.dumps(_dump(result), ensure_ascii=False, indent=2), encoding="utf-8")
+        result_paths.append(str(result_path))
+    report = asdict(summary) | {"run_id": run_id, "total_cases": summary.total_cases, "result_paths": result_paths}
     (artifact / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     (artifact / "summary.md").write_text("# Regression summary\n\n" + "\n".join(f"- {k}: {v}" for k, v in report.items()), encoding="utf-8")
     return RegressionRun(run_id, cases, results, summary, artifact)
@@ -146,7 +161,18 @@ def save_baseline(run: RegressionRun, output_dir: Path, name: str) -> Path:
     if directory.exists():
         raise FileExistsError("baseline already exists")
     directory.mkdir(parents=True)
-    manifest = {"name": name, "run_id": run.run_id, "created_at": datetime.now(UTC).isoformat(), "python_version": platform.python_version(), "project_version": "unknown", "deepeval_version": "unknown", "model_name": run.results[0].model if run.results else "unknown", "rubric_version": "v1", "evaluation_steps_version": "v1", "input_manifest_hash": hashlib.sha256(json.dumps([stable_input_hash(c) for c in run.cases]).encode()).hexdigest(), "metric_weights": {"geval": GEVAL_WEIGHT, "faithfulness": FAITHFULNESS_WEIGHT}, "score_thresholds": {"pass": PASS_SCORE_THRESHOLD}, "comparison_threshold": 0.10}
+    try:
+        project_version = version("cellcurator")
+    except PackageNotFoundError:
+        project_version = "0.1.0"
+    try:
+        deepeval_version = version("deepeval")
+    except PackageNotFoundError:
+        deepeval_version = next((r.details.deepeval_version for r in run.results if r.details.deepeval_version != "unknown"), "unknown")
+    rubric_versions = sorted({r.rubric_version for r in run.results} | {c.rubric_version for c in run.cases})
+    step_material = {task: list(definition.evaluation_steps) for task, definition in sorted(TASK_DEFINITIONS.items())}
+    evaluation_steps_version = hashlib.sha256(_canonical_json(step_material).encode("utf-8")).hexdigest()[:12]
+    manifest = {"name": name, "run_id": run.run_id, "created_at": datetime.now(UTC).isoformat(), "python_version": platform.python_version(), "project_version": project_version, "deepeval_version": deepeval_version, "model_name": run.results[0].model if run.results else "unknown", "rubric_version": rubric_versions, "evaluation_steps_version": evaluation_steps_version, "input_manifest_hash": hashlib.sha256(_canonical_json([stable_input_hash(c) for c in run.cases]).encode()).hexdigest(), "metric_weights": {"geval": GEVAL_WEIGHT, "faithfulness": FAITHFULNESS_WEIGHT}, "score_thresholds": {"pass_combined": PASS_SCORE_THRESHOLD, "pass_faithfulness": PASS_FAITHFULNESS_THRESHOLD, "partial": PARTIAL_SCORE_THRESHOLD, "disagreement": DISAGREEMENT_THRESHOLD}, "comparison_threshold": 0.10}
     (directory / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     (directory / "results.json").write_text(json.dumps([_dump(r) for r in run.results], ensure_ascii=False, indent=2), encoding="utf-8")
     (directory / "summary.md").write_text((run.artifact_dir / "summary.md").read_text(encoding="utf-8"), encoding="utf-8")
@@ -160,11 +186,13 @@ def compare_baseline(run: RegressionRun, baseline_dir: Path) -> RegressionCompar
     key = lambda r: f"{r.task_name}/{r.entity_id}"
     old_map, new_map = {key(r): r for r in old}, {key(r): r for r in run.results}
     new_cases = sorted(set(new_map) - set(old_map)); missing = sorted(set(old_map) - set(new_map))
-    changed = sorted(k for k in set(old_map) & set(new_map) if old_map[k].details.input_hash != new_map[k].details.input_hash)
+    old_hashes = {key(r): stable_input_hash(r.input_snapshot) for r in old}
+    new_hashes = {key(c): stable_input_hash(c) for c in run.cases}
+    changed = sorted(k for k in set(old_map) & set(new_map) if old_hashes.get(k) != new_hashes.get(k))
     threshold = float(manifest.get("comparison_threshold", .10))
     dropped = sorted(k for k in set(old_map) & set(new_map) if old_map[k].details.combined_score is not None and new_map[k].details.combined_score is not None and old_map[k].details.combined_score - new_map[k].details.combined_score > threshold)
-    old_find = Counter(f.get("type", f.get("code", "unknown")) for r in old for f in r.details.deterministic_findings)
-    new_find = Counter(f.get("type", f.get("code", "unknown")) for r in run.results for f in r.details.deterministic_findings)
+    old_find = Counter(f.get("tag", "unknown") for r in old for f in r.details.deterministic_findings)
+    new_find = Counter(f.get("tag", "unknown") for r in run.results for f in r.details.deterministic_findings)
     finding_delta = {k: new_find[k] - old_find[k] for k in sorted(set(old_find) | set(new_find)) if new_find[k] != old_find[k]}
     delta = (run.summary.average_score - _average([r.details.combined_score for r in old])) if run.summary.average_score is not None else None
     human_delta = run.summary.human_review_cases - sum(r.verdict.needs_human_review for r in old)

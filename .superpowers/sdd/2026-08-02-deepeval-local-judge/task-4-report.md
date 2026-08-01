@@ -24,3 +24,22 @@ Implemented local batch regression and explicit baseline support in `extraction/
 ## Self-review notes
 
 The implementation keeps model configuration and API credentials out of hashes and manifests. Run IDs use UTC timestamps plus a random filesystem-safe suffix. The executor's `map` preserves result order while limiting active workers. Comparison output is written beside the current run artifacts and uses the baseline's configured threshold.
+
+## Round 1 fix report
+
+Addressed all review findings for Task 4; Task 5 remains out of scope.
+
+- Deterministic findings are counted and compared by their actual `tag` field.
+- Baseline metadata reads installed project and DeepEval versions, derives rubric versions from run data, and fingerprints evaluation steps from task definitions.
+- Manifest thresholds include combined pass, faithfulness pass, partial, disagreement, and comparison thresholds.
+- Run reports list independently readable per-case JSON artifact paths.
+- Baseline comparison recomputes hashes from persisted input snapshots and current run cases, ignoring stale detail hashes.
+- Indexed worker outcomes make error collection deterministic under concurrency.
+- Stable input and manifest hashes use one sorted, compact canonical JSON encoding.
+- Added focused tests for tag counts, result paths, stale hashes, and changed inputs.
+
+## Round 1 verification
+
+- `uv run pytest tests/test_regression.py -q` -> 16 passed
+- `uv run pytest -q` -> 78 passed
+- `git diff --check` -> passed

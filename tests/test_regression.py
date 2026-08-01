@@ -68,6 +68,38 @@ def make_result(case: JudgeInput, score: float) -> JudgeResult:
     )
 
 
+def test_findings_are_counted_by_tag_and_report_paths_are_files(tmp_path):
+    case = make_input("GSE1")
+    result = make_result(case, 0.8).model_copy(update={"details": make_result(case, 0.8).details.model_copy(update={
+        "deterministic_findings": [{"tag": "same", "type": "different", "code": "also-different"}]
+    })})
+
+    class OneResultEvaluator:
+        model_name = "fake-model"
+        def evaluate(self, case, *, run_mode="input"):
+            return result
+
+    report = run_regression([case], OneResultEvaluator(), tmp_path, max_concurrency=1)
+    payload = json.loads((report.artifact_dir / "report.json").read_text())
+    assert report.summary.deterministic_finding_counts == {"same": 1}
+    assert Path(payload["result_paths"][0]).is_file()
+
+
+def test_baseline_compare_recomputes_hashes_and_uses_finding_tags(tmp_path):
+    case = make_input("GSE1")
+    baseline_run = run_regression([case], ScoreEvaluator(0.9), tmp_path, max_concurrency=1)
+    baseline = save_baseline(baseline_run, tmp_path, "initial")
+    baseline_results = json.loads((baseline / "results.json").read_text())
+    baseline_results[0]["details"]["input_hash"] = "stale"
+    baseline_results[0]["details"]["deterministic_findings"] = [{"tag": "tag-a", "type": "same"}]
+    (baseline / "results.json").write_text(json.dumps(baseline_results), encoding="utf-8")
+    current = run_regression([make_input("GSE1", evidence={"changed": True})], ScoreEvaluator(0.9), tmp_path, max_concurrency=1)
+
+    comparison = compare_baseline(current, baseline)
+    assert comparison.changed_input_cases == ["extract_gsm_facts/GSE1"]
+    assert comparison.finding_delta == {"tag-a": -1}
+
+
 class ScoreEvaluator:
     model_name = "fake-model"
 
