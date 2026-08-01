@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import json
+import hashlib
 from pathlib import Path
 from typing import Any
 
-from .models import JudgeInput, JudgeResult, JudgeVerdict
+from .models import JudgeInput, JudgeMetricResult, JudgeResult, JudgeVerdict
 from .tasks import StructuredTaskRunner, TaskRegistry, TaskSpec, TokenPolicy
 
 # 每种生产任务使用独立 rubric，避免用同一套标准混评设计、关系和单 GSM 事实。
@@ -43,9 +44,20 @@ def run_judge(task_name: str, entity_id: str, evidence: Any, candidate_output: A
                          candidate_output=candidate_output, source_prompt_version=source_prompt_version)
     verdict = runner.run(registry.get("judge_semantic_quality"), payload.model_dump(mode="json"),
                          f"{task_name}/{entity_id}", payload.model_dump(mode="json"))
+    # Keep the pre-DeepEval runner usable while callers migrate to the richer result.
+    input_hash = hashlib.sha256(
+        json.dumps(payload.model_dump(mode="json"), ensure_ascii=False, sort_keys=True,
+                   separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+    details = JudgeMetricResult(
+        deepeval_version="legacy-runner",
+        run_mode="legacy",
+        input_hash=input_hash,
+    )
     return JudgeResult(task_name=task_name, entity_id=entity_id, verdict=verdict,
                        rubric_version=payload.rubric_version, model=model_name,
-                       judge_prompt_version="1")
+                       judge_prompt_version="1", details=details,
+                       input_snapshot=payload)
 
 
 def write_judge_result(result: JudgeResult, output_dir: Path) -> Path:
