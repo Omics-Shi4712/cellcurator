@@ -308,3 +308,64 @@ def test_metric_wrappers_use_local_only_measure_flag():
         (test_case, {"_log_metric_to_confident": False}),
         (test_case, {"_log_metric_to_confident": False}),
     ]
+
+
+def test_evaluator_metric_calls_are_local_only(monkeypatch):
+    """Full evaluator path never logs metric results to Confident AI."""
+    recorded: list[tuple[str, dict]] = []
+
+    class FakeGEval:
+        score = 0.9
+        reason = "semantic result"
+
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def measure(self, test_case, **kwargs):
+            recorded.append(("GEval", kwargs))
+            return self.score
+
+    class FakeFaithfulnessMetric:
+        score = 0.8
+        reason = "evidence result"
+
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def measure(self, test_case, **kwargs):
+            recorded.append(("FaithfulnessMetric", kwargs))
+            return self.score
+
+    monkeypatch.setattr("extraction.deepeval_judge.GEval", FakeGEval)
+    monkeypatch.setattr("extraction.deepeval_judge.FaithfulnessMetric", FakeFaithfulnessMetric)
+    evaluator = build_deepeval_evaluator(FakeChatModel(), "deepseek-v4-flash")
+    result = evaluate_judge_input(make_judge_input(), evaluator)
+    assert result.verdict.verdict == "pass"
+    assert recorded == [
+        ("GEval", {"_log_metric_to_confident": False}),
+        ("FaithfulnessMetric", {"_log_metric_to_confident": False}),
+    ]
+
+
+def test_importing_evaluator_after_fixture_keeps_privacy_env(monkeypatch):
+    """The privacy env values set by the fixture survive importing the evaluator."""
+    import importlib
+    import os
+
+    monkeypatch.setenv("DEEPEVAL_TELEMETRY_OPT_OUT", "true")
+    monkeypatch.setenv("ERROR_REPORTING", "false")
+    importlib.reload(importlib.import_module("extraction.deepeval_judge"))
+    assert os.environ["DEEPEVAL_TELEMETRY_OPT_OUT"] == "true"
+    assert os.environ["ERROR_REPORTING"] == "false"
+
+
+def test_importing_evaluator_overrides_conflicting_privacy_env(monkeypatch):
+    """A hostile inherited environment is corrected when the evaluator is imported."""
+    import importlib
+    import os
+
+    monkeypatch.setenv("DEEPEVAL_TELEMETRY_OPT_OUT", "false")
+    monkeypatch.setenv("ERROR_REPORTING", "true")
+    importlib.reload(importlib.import_module("extraction.deepeval_judge"))
+    assert os.environ["DEEPEVAL_TELEMETRY_OPT_OUT"] == "true"
+    assert os.environ["ERROR_REPORTING"] == "false"

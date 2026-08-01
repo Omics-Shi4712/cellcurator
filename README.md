@@ -127,7 +127,7 @@ uv run python evaluate_sample_info.py \
   --output-dir data_projects/<name>/output
 ```
 
-DeepEval 仅在本地运行，使用现有 YUNWU-backed `LLM_*` 环境变量，不需要 Langfuse、Confident AI 或其他远程服务。Judge 不修改正式 `sample_info.csv`；结果和执行报告保存在 `output/.sample_info_work/v2/`。
+DeepEval 仅在本地运行，使用现有 YUNWU-backed `LLM_*` 环境变量，不依赖任何远程评测服务，也不会上传评测结果或遥测数据。Judge 不修改正式 `sample_info.csv`；结果和执行报告保存在 `output/.sample_info_work/v2/`。
 
 批量输入回归：
 
