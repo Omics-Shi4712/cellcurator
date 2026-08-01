@@ -172,6 +172,7 @@ class JudgeInput(JsonModel):
     candidate_output: Any
     rubric_version: str = "v1"
     source_prompt_version: str = "unknown"
+    tags: list[str] = Field(default_factory=list)
 
 
 class JudgeMetricResult(JsonModel):

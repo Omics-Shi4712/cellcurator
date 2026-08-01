@@ -1,0 +1,26 @@
+# Task 4 implementation report
+
+## Scope
+
+Implemented local batch regression and explicit baseline support in `extraction/regression.py`. The Task 5 CLI/E2E surface was not changed.
+
+## Delivered behavior
+
+- Loads JSON lists and `{\"cases\": [...]}` envelopes, validates required fields and task names, preserves tags, and rejects malformed or duplicate cases.
+- Computes a stable SHA-256 hash from the complete, sorted compact JSON representation of `JudgeInput`.
+- Runs cases through a bounded `ThreadPoolExecutor`, preserves input ordering, and converts evaluator exceptions into `uncertain` results tagged `model_error`.
+- Writes run artifacts under `.sample_info_work/v2/regression_runs/<run_id>/`: cases, results, report, and Markdown summary.
+- Aggregates non-null metric averages, verdict counts, uncertainty, human review, deterministic findings, and errors.
+- Saves explicit baseline manifests/results/summaries under `.sample_info_work/v2/baselines/<name>/`, refuses overwrite, and excludes secrets.
+- Compares average and per-case score drops, case additions/removals, input hashes, deterministic findings, and human-review counts. It writes a comparison report and returns either `no_material_regression` or `review_required` without failing on quality regressions.
+- Added optional `tags` to `JudgeInput` because tags are part of the regression case input contract.
+
+## Verification
+
+- `uv run pytest tests/test_regression.py -q` -> 14 passed
+- `uv run pytest -q` -> 76 passed
+- `git diff --check` -> passed
+
+## Self-review notes
+
+The implementation keeps model configuration and API credentials out of hashes and manifests. Run IDs use UTC timestamps plus a random filesystem-safe suffix. The executor's `map` preserves result order while limiting active workers. Comparison output is written beside the current run artifacts and uses the baseline's configured threshold.
