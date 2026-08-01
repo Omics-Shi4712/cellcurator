@@ -42,7 +42,7 @@ ResultT = TypeVar("ResultT")
 DESIGN_ADAPTER = TypeAdapter(ExperimentDesign)
 
 
-def _card(gsm_id: str, metadata: dict[str, Any], fields: tuple[str, ...] = DESIGN_FIELDS) -> dict[str, Any]:
+def card(gsm_id: str, metadata: dict[str, Any], fields: tuple[str, ...] = DESIGN_FIELDS) -> dict[str, Any]:
     """按字段白名单从 GSM 元数据中构造模型输入。
 
     Args:
@@ -127,7 +127,7 @@ def _compress_papers(
     return briefs, warnings
 
 
-def _gse_context(gse_id: str, metadata: dict[str, Any]) -> dict[str, Any]:
+def gse_context(gse_id: str, metadata: dict[str, Any]) -> dict[str, Any]:
     """从 GSE 元数据中构造设计任务所需的上下文输入。
 
     Args:
@@ -261,7 +261,7 @@ def _model_input(gse: str, inputs: ExtractionInputs) -> tuple[dict[str, Any], li
     Returns:
         GSE 上下文与官方 GSM 设计卡片列表组成的二元组。
     """
-    return _gse_context(gse, inputs.gse_cache[gse]), [_card(gsm, inputs.gsm_cache[gsm]) for gsm in inputs.official_gsms[gse]]
+    return gse_context(gse, inputs.gse_cache[gse]), [card(gsm, inputs.gsm_cache[gsm]) for gsm in inputs.official_gsms[gse]]
 
 
 def _extract_relation_chunk(
@@ -382,8 +382,8 @@ def run_gse(gse_id: str, inputs: ExtractionInputs, runner: StructuredTaskRunner,
             try:
                 consume_assignment(chunk, f"{gse_id}/{index}")
             except Exception as exc:
-                for card in chunk:
-                    unassigned[card["gsm_id"]] = f"GSM分配批次失败：{exc}"
+                for gsm_card in chunk:
+                    unassigned[gsm_card["gsm_id"]] = f"GSM分配批次失败：{exc}"
                 out.errors.append(f"GSM分配批次 {index} 失败：{exc}")
         out.unassigned = [{"gsm_id": gsm, "reason": reason} for gsm, reason in sorted(unassigned.items())]
         # Stage 1C：只为 include 且拥有成员的设计抽取跨样本关系字段。
@@ -403,7 +403,7 @@ def run_gse(gse_id: str, inputs: ExtractionInputs, runner: StructuredTaskRunner,
                 out.designs.append(DesignResult({**design, "design_id": design_id}, ids, error=error))
                 continue
             relation_spec = registry.get("extract_design_relationships")
-            member_cards = [_card(gsm, inputs.gsm_cache[gsm]) for gsm in ids]
+            member_cards = [card(gsm, inputs.gsm_cache[gsm]) for gsm in ids]
             relation_base_context = {
                 "gse": context,
                 "design": {**design, "design_id": design_id},
@@ -426,8 +426,8 @@ def run_gse(gse_id: str, inputs: ExtractionInputs, runner: StructuredTaskRunner,
                         relation_spec,
                     ))
                 except Exception as exc:
-                    for card in chunk:
-                        error = f"关系字段 {card['gsm_id']} 请求失败：{exc}"
+                    for gsm_card in chunk:
+                        error = f"关系字段 {gsm_card['gsm_id']} 请求失败：{exc}"
                         relation_errors.append(error)
                         out.errors.append(f"{design['design_key']} {error}")
             out.designs.append(DesignResult(
@@ -644,7 +644,7 @@ def build_graph(inputs: ExtractionInputs, runner: StructuredTaskRunner, registry
                 成功时返回结构化 GSM 事实，失败时返回捕获的异常。
             """
             try:
-                context = _card(gsm, inputs.gsm_cache[gsm], FACT_FIELDS)
+                context = card(gsm, inputs.gsm_cache[gsm], FACT_FIELDS)
                 return runner.run(registry.get("extract_gsm_facts"), context, gsm, context)
             except Exception as exc:
                 # GSM 失败只影响自身，合并时将使用 unknown 占位。

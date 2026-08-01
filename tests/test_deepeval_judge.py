@@ -97,6 +97,105 @@ async def test_custom_deepeval_model_supports_async_text_and_schema(fake_chat_mo
     assert (await model.a_generate("judge", schema=ScoreReason)).reason == "structured result"
 
 
+def test_structured_output_requests_function_calling_and_parses_json_text():
+    """适配器显式选择 function_calling，并把 AIMessage 的 JSON 文本解析进 schema。"""
+    class RecordingModel:
+        def __init__(self):
+            self.calls = []
+
+        def with_structured_output(self, schema, method=None):
+            self.calls.append((schema, method))
+
+            class Runnable:
+                def invoke(inner, prompt):
+                    return AIMessage(content='{"score": 0.7, "reason": "json text"}')
+
+                async def ainvoke(inner, prompt):
+                    return AIMessage(content='{"score": 0.6, "reason": "async json text"}')
+
+            return Runnable()
+
+    chat_model = RecordingModel()
+    model = OpenAICompatibleDeepEvalLLM(chat_model, "deepseek-v4-flash")
+
+    assert model.generate("judge", schema=ScoreReason) == ScoreReason(
+        score=0.7, reason="json text"
+    )
+    assert chat_model.calls == [(ScoreReason, "function_calling")]
+
+
+@pytest.mark.asyncio
+async def test_structured_output_async_path_also_requests_function_calling():
+    """a_generate 同样显式选择 function_calling 并解析 JSON 文本。"""
+    class RecordingModel:
+        def __init__(self):
+            self.calls = []
+
+        def with_structured_output(self, schema, method=None):
+            self.calls.append((schema, method))
+
+            class Runnable:
+                async def ainvoke(inner, prompt):
+                    return AIMessage(content='{"score": 0.6, "reason": "async json text"}')
+
+            return Runnable()
+
+    chat_model = RecordingModel()
+    model = OpenAICompatibleDeepEvalLLM(chat_model, "deepseek-v4-flash")
+
+    assert (await model.a_generate("judge", schema=ScoreReason)).reason == "async json text"
+    assert chat_model.calls == [(ScoreReason, "function_calling")]
+
+
+def test_structured_output_falls_back_when_runnable_rejects_method_kwarg():
+    """不接受 method 关键字的旧 runnable/测试替身回退到提供方默认行为。"""
+    class LegacyModel:
+        def __init__(self):
+            self.calls = []
+
+        def with_structured_output(self, schema):
+            self.calls.append(schema)
+
+            class Runnable:
+                def invoke(inner, prompt):
+                    return AIMessage(content='{"score": 0.5, "reason": "legacy fallback"}')
+
+            return Runnable()
+
+    chat_model = LegacyModel()
+    model = OpenAICompatibleDeepEvalLLM(chat_model, "deepseek-v4-flash")
+
+    assert model.generate("judge", schema=ScoreReason) == ScoreReason(
+        score=0.5, reason="legacy fallback"
+    )
+    assert chat_model.calls == [ScoreReason]
+
+
+def test_structured_output_without_schema_never_calls_with_structured_output():
+    """纯文本路径不经过结构化输出，直接使用底层 runnable。"""
+    class RecordingModel:
+        def __init__(self):
+            self.calls = []
+
+        def invoke(self, prompt):
+            return AIMessage(content="plain text")
+
+        def with_structured_output(self, schema, method=None):
+            self.calls.append(("structured", schema, method))
+
+            class Runnable:
+                def invoke(inner, prompt):
+                    return AIMessage(content="plain text")
+
+            return Runnable()
+
+    chat_model = RecordingModel()
+    model = OpenAICompatibleDeepEvalLLM(chat_model, "deepseek-v4-flash")
+
+    assert model.generate("hello") == "plain text"
+    assert chat_model.calls == []
+
+
 def test_build_deepeval_evaluator_has_four_task_rubrics(fake_evaluator):
     assert set(fake_evaluator.task_definitions) == {
         "discover_experiment_designs",
@@ -345,6 +444,38 @@ def test_evaluator_metric_calls_are_local_only(monkeypatch):
         ("GEval", {"_log_metric_to_confident": False}),
         ("FaithfulnessMetric", {"_log_metric_to_confident": False}),
     ]
+
+
+def test_evaluator_instantiates_fresh_metrics_per_evaluate_call(monkeypatch):
+    """每次 evaluate 调用都新建 GEval/FaithfulnessMetric 实例，杜绝并发串扰。"""
+    created = {"GEval": 0, "FaithfulnessMetric": 0}
+
+    class FakeGEval:
+        score = 0.9
+        reason = "semantic result"
+
+        def __init__(self, *args, **kwargs):
+            created["GEval"] += 1
+
+        def measure(self, test_case, **kwargs):
+            return self.score
+
+    class FakeFaithfulnessMetric:
+        score = 0.8
+        reason = "evidence result"
+
+        def __init__(self, *args, **kwargs):
+            created["FaithfulnessMetric"] += 1
+
+        def measure(self, test_case, **kwargs):
+            return self.score
+
+    monkeypatch.setattr("extraction.deepeval_judge.GEval", FakeGEval)
+    monkeypatch.setattr("extraction.deepeval_judge.FaithfulnessMetric", FakeFaithfulnessMetric)
+    evaluator = build_deepeval_evaluator(FakeChatModel(), "deepseek-v4-flash")
+    evaluate_judge_input(make_judge_input(entity_id="GSE1"), evaluator)
+    evaluate_judge_input(make_judge_input(entity_id="GSE2"), evaluator)
+    assert created == {"GEval": 2, "FaithfulnessMetric": 2}
 
 
 def test_importing_evaluator_after_fixture_keeps_privacy_env(monkeypatch):

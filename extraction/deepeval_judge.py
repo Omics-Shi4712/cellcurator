@@ -190,7 +190,16 @@ def _strip_json_fence(value: str) -> str:
 
 
 class OpenAICompatibleDeepEvalLLM(DeepEvalBaseLLM):
-    """Adapt a LangChain ChatOpenAI-compatible runnable to DeepEval."""
+    """Adapt a LangChain ChatOpenAI-compatible runnable to DeepEval.
+
+    结构化输出兼容性假设：YUNWU/deepseek-v4-flash OpenAI 兼容网关对 OpenAI
+    JSON Schema ``response_format``（langchain-openai 默认 ``json_schema``）
+    的支持未经验证，因此本适配器显式选择 ``function_calling``（OpenAI tools，
+    兼容网关普遍支持）。若运行时不接受 ``method`` 关键字（测试替身或旧版
+    runnable），回退到提供方默认行为；任何路径下返回的 JSON 文本都会在
+    ``_normalize_generation_result`` 中解析并按 schema 校验（prompt/schema
+    解析兜底），失败由调用方按指标异常处理，绝不伪造分数。
+    """
 
     def __init__(self, chat_model: Any, model_name: str):
         self._chat_model = chat_model
@@ -200,18 +209,26 @@ class OpenAICompatibleDeepEvalLLM(DeepEvalBaseLLM):
     def load_model(self) -> Any:
         return self._chat_model
 
+    def _structured_runnable(self, schema: type[BaseModel]) -> Any:
+        """Build a schema-constrained runnable with an explicit gateway strategy."""
+        factory = getattr(self._chat_model, "with_structured_output", None)
+        if factory is None:
+            return self._chat_model
+        try:
+            return factory(schema, method="function_calling")
+        except TypeError:
+            # 不接受 method 关键字（如测试 FakeChatModel 或旧版 runnable）时
+            # 使用提供方默认策略；JSON 文本解析兜底仍然生效。
+            return factory(schema)
+
     def generate(self, prompt: str, schema: type[BaseModel] | None = None) -> str | BaseModel:
-        runnable = self._chat_model
-        if schema is not None:
-            runnable = self._chat_model.with_structured_output(schema)
+        runnable = self._structured_runnable(schema) if schema is not None else self._chat_model
         return self._normalize_generation_result(runnable.invoke(prompt), schema)
 
     async def a_generate(
         self, prompt: str, schema: type[BaseModel] | None = None
     ) -> str | BaseModel:
-        runnable = self._chat_model
-        if schema is not None:
-            runnable = self._chat_model.with_structured_output(schema)
+        runnable = self._structured_runnable(schema) if schema is not None else self._chat_model
         return self._normalize_generation_result(await runnable.ainvoke(prompt), schema)
 
     def get_model_name(self) -> str:
@@ -857,7 +874,13 @@ def _error_tags(
 
 
 class DeepEvalEvaluator:
-    """Run task-specific GEval and evidence-faithfulness metrics locally."""
+    """Run task-specific GEval and evidence-faithfulness metrics locally.
+
+    线程安全说明：DeepEval 4.x 的 ``measure`` 会改写实例状态（score、reason、
+    verbose_logs、token 计数等），因此每次评估都新建指标实例，避免并发回归
+    （``run_regression`` 的 ThreadPoolExecutor）下跨 case 的分数/reason 错配，
+    同时保留有界并发。
+    """
 
     task_definitions: Mapping[str, TaskDefinition]
 
@@ -874,24 +897,26 @@ class DeepEvalEvaluator:
             else OpenAICompatibleDeepEvalLLM(chat_model, self.model_name)
         )
         self.task_definitions = dict(task_definitions or TASK_DEFINITIONS)
-        evaluation_params = [
+        self.evaluation_params = [
             SingleTurnParams.INPUT,
             SingleTurnParams.ACTUAL_OUTPUT,
             SingleTurnParams.RETRIEVAL_CONTEXT,
         ]
-        self.geval_metrics: dict[str, GEval] = {
-            name: GEval(
-                name=name,
-                criteria=definition.criteria,
-                evaluation_steps=list(definition.evaluation_steps),
-                evaluation_params=evaluation_params,
-                model=self.llm,
-                async_mode=False,
-                verbose_mode=False,
-            )
-            for name, definition in self.task_definitions.items()
-        }
-        self.faithfulness_metric = FaithfulnessMetric(
+
+    def _geval(self, task_name: str) -> GEval:
+        definition = self.task_definitions[task_name]
+        return GEval(
+            name=task_name,
+            criteria=definition.criteria,
+            evaluation_steps=list(definition.evaluation_steps),
+            evaluation_params=self.evaluation_params,
+            model=self.llm,
+            async_mode=False,
+            verbose_mode=False,
+        )
+
+    def _faithfulness(self) -> FaithfulnessMetric:
+        return FaithfulnessMetric(
             model=self.llm,
             async_mode=False,
             verbose_mode=False,
@@ -934,11 +959,11 @@ class DeepEvalEvaluator:
                 },
             )
             try:
-                geval_result = run_geval(self.geval_metrics[payload.task_name], test_case)
+                geval_result = run_geval(self._geval(payload.task_name), test_case)
             except Exception:
                 model_error = True
             try:
-                faithfulness_result = run_faithfulness(self.faithfulness_metric, test_case)
+                faithfulness_result = run_faithfulness(self._faithfulness(), test_case)
             except Exception:
                 model_error = True
         else:

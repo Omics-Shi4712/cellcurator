@@ -32,9 +32,32 @@ class DeepEvalEvaluator(Protocol):
     def evaluate(self, case: JudgeInput, *, run_mode: str = "input") -> JudgeResult: ...
 from .models import JudgeInput, JudgeMetricResult, JudgeResult, JudgeVerdict
 from .inputs import ExtractionInputs
-from .pipeline import FACT_FIELDS, GSEResult, _card, _gse_context
+# 证据边界助手（card/gse_context）与 FACT_FIELDS 是抽取与端到端 Judge 共用的
+# 唯一事实来源，故意保持公开复用而不是复制逻辑。
+from .pipeline import FACT_FIELDS, GSEResult, card, gse_context
 
-APPLICATION_VERSION = "cellcurator-v2"
+
+def application_version() -> str:
+    """Return the installed distribution version, or a stable local fallback."""
+    try:
+        return version("cellcurator-scct")
+    except PackageNotFoundError:
+        return "cellcurator-v2"
+
+
+APPLICATION_VERSION = application_version()
+
+
+_BASELINE_NAME_FORBIDDEN_CHARS = ("/", "\\", "\x00")
+
+
+def validate_baseline_name(name: str) -> str:
+    """Validate a user-supplied baseline name before it reaches the filesystem."""
+    if not isinstance(name, str) or not name.strip():
+        raise ValueError("baseline name must be a non-empty string")
+    if name.strip() != name or name in {".", ".."} or any(ch in name for ch in _BASELINE_NAME_FORBIDDEN_CHARS):
+        raise ValueError(f"invalid baseline name: {name!r}")
+    return name
 
 
 def build_e2e_cases(inputs: ExtractionInputs, graph_result: dict[str, Any]) -> list[JudgeInput]:
@@ -45,9 +68,9 @@ def build_e2e_cases(inputs: ExtractionInputs, graph_result: dict[str, Any]) -> l
     # 生产路径把压缩简报放在 GSEResult 上；兼容旧版顶层 graph 键，仅在结果缺失时回退。
     legacy_papers = graph_result.get("paper_briefs") or {}
     for gse in inputs.gse_ids:
-        context = _gse_context(gse, inputs.gse_cache[gse])
+        context = gse_context(gse, inputs.gse_cache[gse])
         gsm_ids = list(inputs.official_gsms.get(gse, ()))
-        cards = [_card(gsm, inputs.gsm_cache[gsm]) for gsm in gsm_ids]
+        cards = [card(gsm, inputs.gsm_cache[gsm]) for gsm in gsm_ids]
         result: GSEResult = gse_results[gse]
         designs = [{k: v for k, v in d.design.items() if k != "members"} for d in result.designs]
         cases.append(JudgeInput(task_name="discover_experiment_designs", entity_id=gse,
@@ -61,7 +84,7 @@ def build_e2e_cases(inputs: ExtractionInputs, graph_result: dict[str, Any]) -> l
         for d in result.designs:
             members = list(d.members)
             evidence = {"gse": context, "design": {k: v for k, v in d.design.items() if k != "members"},
-                        "member_gsms": [_card(gsm, inputs.gsm_cache[gsm]) for gsm in members]}
+                        "member_gsms": [card(gsm, inputs.gsm_cache[gsm]) for gsm in members]}
             briefs = result.paper_briefs or legacy_papers.get(gse)
             if briefs: evidence["paper_briefs"] = briefs
             cases.append(JudgeInput(task_name="extract_design_relationships", entity_id=f"{gse}/{d.design['design_id']}",
@@ -70,7 +93,7 @@ def build_e2e_cases(inputs: ExtractionInputs, graph_result: dict[str, Any]) -> l
         fact = facts.get(gsm)
         if fact is None or isinstance(fact, Exception): continue
         cases.append(JudgeInput(task_name="extract_gsm_facts", entity_id=gsm,
-            evidence=_card(gsm, inputs.gsm_cache[gsm], FACT_FIELDS),
+            evidence=card(gsm, inputs.gsm_cache[gsm], FACT_FIELDS),
             candidate_output=_dump(fact), source_prompt_version=APPLICATION_VERSION))
     return cases
 
@@ -199,14 +222,12 @@ def run_regression(cases: Sequence[JudgeInput], evaluator: DeepEvalEvaluator, ou
 
 
 def save_baseline(run: RegressionRun, output_dir: Path, name: str) -> Path:
+    name = validate_baseline_name(name)
     directory = Path(output_dir) / ".sample_info_work" / "v2" / "baselines" / name
     if directory.exists():
         raise FileExistsError("baseline already exists")
     directory.mkdir(parents=True)
-    try:
-        project_version = version("cellcurator")
-    except PackageNotFoundError:
-        project_version = "0.1.0"
+    project_version = application_version()
     try:
         deepeval_version = version("deepeval")
     except PackageNotFoundError:
@@ -223,7 +244,12 @@ def save_baseline(run: RegressionRun, output_dir: Path, name: str) -> Path:
 
 def compare_baseline(run: RegressionRun, baseline_dir: Path) -> RegressionComparison:
     base = Path(baseline_dir)
-    manifest = json.loads((base / "manifest.json").read_text(encoding="utf-8"))
+    if not base.is_dir():
+        raise ValueError(f"baseline not found: {base} (save one with --save-baseline NAME first)")
+    manifest_path = base / "manifest.json"
+    if not manifest_path.is_file():
+        raise ValueError(f"invalid baseline directory: {base} (missing manifest.json)")
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     old = [JudgeResult.model_validate(x) for x in json.loads((base / "results.json").read_text(encoding="utf-8"))]
     key = lambda r: f"{r.task_name}/{r.entity_id}"
     old_map, new_map = {key(r): r for r in old}, {key(r): r for r in run.results}

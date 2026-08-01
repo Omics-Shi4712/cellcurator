@@ -12,7 +12,7 @@ from extraction.judge import run_judge, write_judge_result
 from extraction.llm import create_chat_model
 from extraction.pipeline import build_graph, build_registry
 from extraction.regression import (build_e2e_cases, compare_baseline, load_regression_cases,
-                                    run_regression, save_baseline)
+                                    run_regression, save_baseline, validate_baseline_name)
 from extraction.tasks import StructuredTaskRunner
 
 
@@ -34,6 +34,14 @@ def parse_args(argv=None) -> argparse.Namespace:
     invalid |= bool(args.project and not args.e2e)
     invalid |= bool(args.e2e and not args.project)
     invalid |= bool(args.gse_ids and not args.e2e)
+    # 单模式不支持基线标志；基线名必须安全，防止路径穿越。
+    invalid |= bool(args.input and (args.save_baseline or args.baseline))
+    for flag_value in (args.save_baseline, args.baseline):
+        if flag_value is not None:
+            try:
+                validate_baseline_name(flag_value)
+            except ValueError:
+                invalid = True
     if invalid:
         parser.error("invalid mode or option combination")
     return args
@@ -46,7 +54,12 @@ def _regression(args, cases, cfg, output_dir, run_mode):
     if args.save_baseline:
         print(f"Saved baseline to {save_baseline(run, output_dir, args.save_baseline)}")
     elif args.baseline:
-        path = output_dir / ".sample_info_work" / "v2" / "baselines" / args.baseline
+        baseline_name = validate_baseline_name(args.baseline)
+        path = output_dir / ".sample_info_work" / "v2" / "baselines" / baseline_name
+        if not path.is_dir():
+            raise ValueError(
+                f"baseline not found: {path} (run with --save-baseline {baseline_name} first)"
+            )
         comparison = compare_baseline(run, path)
         print(f"{comparison.status}: {comparison.report_path}")
     return 0

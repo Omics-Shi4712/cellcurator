@@ -18,13 +18,16 @@ from extraction.models import (
 )
 from extraction.regression import (
     APPLICATION_VERSION,
+    application_version,
     build_e2e_cases,
+    compare_baseline,
     load_regression_cases,
     run_regression,
     save_baseline,
     stable_input_hash,
-    compare_baseline,
+    validate_baseline_name,
 )
+from extraction.deepeval_judge import build_deepeval_evaluator
 from extraction.pipeline import DesignResult, GSEResult
 
 
@@ -398,12 +401,20 @@ def test_build_e2e_cases_preserves_official_order_and_serializes_results():
         ("extract_gsm_facts", "GSM1"),
     ]
     assert all(case.source_prompt_version == APPLICATION_VERSION for case in cases)
-    assert all(json.loads(json.dumps(case.model_dump(mode="json"))) for case in cases)
+    payloads = [json.loads(json.dumps(case.model_dump(mode="json"))) for case in cases]
+    assert [payload["entity_id"] for payload in payloads] == [
+        "GSE1",
+        "GSE1",
+        "GSE1/GSE1_D1",
+        "GSM2",
+        "GSM1",
+    ]
+    assert payloads[2]["evidence"]["paper_briefs"] == [{"paper_id": "123", "brief": "paper brief"}]
 
     discovery = cases[0]
     assert [card["gsm_id"] for card in discovery.evidence["gsms"]] == ["GSM2", "GSM1"]
     assert "members" not in discovery.candidate_output["designs"][0]
-    assert discovery.candidate_output["designs"][0]["design_key"] not in discovery.candidate_output["designs"][0]
+    assert discovery.candidate_output["designs"][0]["design_key"] == "D1"
 
     assignment = cases[1]
     assert [card["gsm_id"] for card in assignment.evidence["gsms"]] == ["GSM2", "GSM1"]
@@ -422,6 +433,111 @@ def test_build_e2e_cases_preserves_official_order_and_serializes_results():
     assert [case.entity_id for case in fact_cases] == ["GSM2", "GSM1"]
     assert all("member_gsms" not in case.evidence for case in fact_cases)
     assert all(set(case.evidence) == {"gsm_id", "title", "characteristics", "source_name", "description", "treatment_protocol", "growth_protocol", "organism", "extract_protocol", "data_processing", "molecule", "library_source", "library_selection", "library_strategy"} for case in fact_cases)
+
+
+def test_run_regression_metrics_are_fresh_per_case_under_concurrency(monkeypatch, tmp_path):
+    """并发回归下每次评估都新建指标实例；共享实例会让分数/reason 串扰。"""
+    barrier = threading.Barrier(2)
+    expected_by_entity = {"GSE1": 0.9, "GSE2": 0.1}
+
+    class StatefulGEval:
+        instances = 0
+
+        def __init__(self, *args, **kwargs):
+            StatefulGEval.instances += 1
+
+        def measure(self, test_case, **kwargs):
+            entity = test_case.metadata["entity_id"]
+            self.score = expected_by_entity[entity]
+            self.reason = f"geval-{entity}"
+            # 两个线程都写完实例状态后再返回：共享实例下先返回的线程会读到
+            # 后返回线程写入的 score/reason（确定性串扰）；每次新建实例则互不影响。
+            barrier.wait(timeout=5)
+            return self.score
+
+    class StatefulFaithfulness:
+        instances = 0
+
+        def __init__(self, *args, **kwargs):
+            StatefulFaithfulness.instances += 1
+
+        def measure(self, test_case, **kwargs):
+            entity = test_case.metadata["entity_id"]
+            self.score = expected_by_entity[entity]
+            self.reason = f"faith-{entity}"
+            barrier.wait(timeout=5)
+            return self.score
+
+    monkeypatch.setattr("extraction.deepeval_judge.GEval", StatefulGEval)
+    monkeypatch.setattr("extraction.deepeval_judge.FaithfulnessMetric", StatefulFaithfulness)
+    evaluator = build_deepeval_evaluator(object(), "fake-model")
+    cases = [make_input("GSE1"), make_input("GSE2")]
+
+    report = run_regression(cases, evaluator, tmp_path, max_concurrency=2, run_mode="input")
+
+    assert [r.details.geval_score for r in report.results] == [0.9, 0.1]
+    assert [r.details.faithfulness_score for r in report.results] == [0.9, 0.1]
+    assert [r.details.geval_reason for r in report.results] == ["geval-GSE1", "geval-GSE2"]
+    assert [r.details.faithfulness_reason for r in report.results] == [
+        "faith-GSE1",
+        "faith-GSE2",
+    ]
+    assert StatefulGEval.instances == 2
+    assert StatefulFaithfulness.instances == 2
+
+
+@pytest.mark.parametrize("name", ["initial", "v1.2", "baseline-2026-08-02", "with.dot"])
+def test_validate_baseline_name_accepts_safe_names(name):
+    assert validate_baseline_name(name) == name
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["", "   ", ".", "..", "a/b", "a\\b", "a\x00b", " leading", "trailing ", None, 123],
+)
+def test_validate_baseline_name_rejects_unsafe_names(name):
+    with pytest.raises(ValueError, match="baseline name"):
+        validate_baseline_name(name)
+
+
+def test_save_baseline_rejects_unsafe_names_before_touching_filesystem(tmp_path):
+    run = run_regression([make_input("GSE1")], ScoreEvaluator(0.9), tmp_path, max_concurrency=1)
+
+    with pytest.raises(ValueError, match="baseline name"):
+        save_baseline(run, tmp_path, "../evil")
+    assert not (tmp_path / ".sample_info_work" / "v2" / "baselines").exists()
+
+
+def test_compare_baseline_missing_directory_raises_friendly_error(tmp_path):
+    run = run_regression([make_input("GSE1")], ScoreEvaluator(0.9), tmp_path, max_concurrency=1)
+    missing = tmp_path / ".sample_info_work" / "v2" / "baselines" / "missing"
+
+    with pytest.raises(ValueError, match="baseline not found") as exc_info:
+        compare_baseline(run, missing)
+    assert "save one with --save-baseline NAME first" in str(exc_info.value)
+
+
+def test_compare_baseline_invalid_directory_raises_friendly_error(tmp_path):
+    run = run_regression([make_input("GSE1")], ScoreEvaluator(0.9), tmp_path, max_concurrency=1)
+    empty = tmp_path / "empty-dir"
+    empty.mkdir()
+
+    with pytest.raises(ValueError, match="missing manifest.json"):
+        compare_baseline(run, empty)
+
+
+def test_application_version_uses_installed_metadata_with_local_fallback(monkeypatch):
+    from importlib.metadata import PackageNotFoundError
+
+    from extraction import regression
+
+    assert regression.APPLICATION_VERSION == application_version()
+
+    def no_distribution(name):
+        raise PackageNotFoundError(name)
+
+    monkeypatch.setattr(regression, "version", no_distribution)
+    assert application_version() == "cellcurator-v2"
 
 
 def test_build_e2e_cases_falls_back_to_legacy_top_level_paper_briefs():

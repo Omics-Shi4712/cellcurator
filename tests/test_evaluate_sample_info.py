@@ -138,6 +138,13 @@ def test_batch_cli_dispatches_baseline_controls_and_review_is_success(
     )
 
     option = "--save-baseline" if control == "save" else "--baseline"
+    if control == "compare":
+        # 生产路径要求基线目录已存在（缺失时给出友好错误，见
+        # test_batch_cli_missing_baseline_raises_friendly_error）。
+        baseline_dir = (
+            (tmp_path / "out").resolve() / ".sample_info_work" / "v2" / "baselines" / "initial"
+        )
+        baseline_dir.mkdir(parents=True)
     args = evaluate_sample_info.parse_args(
         [
             "--batch",
@@ -173,6 +180,57 @@ def test_batch_cli_dispatches_baseline_controls_and_review_is_success(
             / "initial",
         )
         assert "review_required" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("flag", ["--save-baseline", "--baseline"])
+def test_cli_parser_rejects_baseline_flags_in_single_mode(flag):
+    """单模式只接受 --input，基线标志不再被静默忽略。"""
+    with pytest.raises(SystemExit):
+        evaluate_sample_info.parse_args(
+            ["--input", "one.json", flag, "initial", "--output-dir", "out"]
+        )
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["../evil", "a/b", "a\\b", "a\x00b", "..", ".", "initial ", " initial", ""],
+)
+def test_cli_parser_rejects_unsafe_baseline_names(name):
+    """基线名先校验再落盘，路径穿越与非法路径组件在解析期即被拒绝。"""
+    with pytest.raises(SystemExit):
+        evaluate_sample_info.parse_args(
+            ["--batch", "many.json", "--save-baseline", name, "--output-dir", "out"]
+        )
+
+
+def test_batch_cli_missing_baseline_raises_friendly_error(tmp_path, monkeypatch):
+    """缺失基线给出可执行的友好错误，而不是裸 FileNotFoundError。"""
+    cases = [_valid_case()]
+
+    monkeypatch.setattr(evaluate_sample_info, "load_config", _fake_config)
+    monkeypatch.setattr(evaluate_sample_info, "create_chat_model", lambda settings: object())
+    monkeypatch.setattr(
+        evaluate_sample_info,
+        "build_deepeval_evaluator",
+        lambda model, model_name: SimpleNamespace(model_name=model_name),
+    )
+    monkeypatch.setattr(evaluate_sample_info, "load_regression_cases", lambda path: cases)
+    monkeypatch.setattr(evaluate_sample_info, "run_regression", lambda *args, **kwargs: object())
+
+    args = evaluate_sample_info.parse_args(
+        [
+            "--batch",
+            "many.json",
+            "--baseline",
+            "initial",
+            "--output-dir",
+            str(tmp_path / "out"),
+        ]
+    )
+
+    with pytest.raises(ValueError, match="baseline not found") as exc_info:
+        evaluate_sample_info.main(args)
+    assert "run with --save-baseline initial first" in str(exc_info.value)
 
 
 def test_single_cli_namespace_remains_compatible(tmp_path, monkeypatch):

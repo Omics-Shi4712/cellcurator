@@ -61,3 +61,42 @@ Unchanged on purpose: `extraction/deepeval_judge.py` already enforces the two pr
 - `git add -A` alone does not stage this report because `.superpowers/sdd/.gitignore` contains `*`; the report is force-added like the previous task reports.
 - The two privacy env tests use `importlib.reload` on `extraction.deepeval_judge`; module references held by other already-imported test modules still point at the old module object, which is harmless here because the reload's purpose is re-running the module-level env enforcement.
 - The brief's scan pattern still matches the design doc and the approved plan; these are intentionally retained as explicitly allowed design/spec/plan evidence and should not be "cleaned" in future tasks.
+
+---
+
+# Final review fix round 1 (追加报告)
+
+## 根因调查（生产代码变更前完成）
+
+### 根因 1（Important）：并发回归共享可变 GEval/FaithfulnessMetric 实例
+
+- 调用链：`run_regression`（`extraction/regression.py`）用 `ThreadPoolExecutor(max_workers=max_concurrency)` 并发调用 `evaluator.evaluate(case)`；`DeepEvalEvaluator.__init__`（`extraction/deepeval_judge.py:882-898`）为每个任务构建**一个** `GEval` 实例、**一个**共享 `FaithfulnessMetric` 实例并保存在 `self` 上；`evaluate()`（937/941 行）把这些共享实例直接传给 `run_geval`/`run_faithfulness`，随后读取 `metric.score`/`metric.reason`。
+- 已通过安装的 DeepEval 4.1.5 源码确认：`GEval.measure` 会改写实例状态 `self.evaluation_cost/input_tokens/output_tokens/evaluation_steps/score/success/reason/verbose_logs`。因此线程 A 的 `measure` 可能在线程 B 的 `run_geval` 读取 `metric.score` 之前覆盖它 → 跨 case 的分数/reason 错配。
+- 可复现：用“按 test_case 写入自身 score/reason + barrier 同步”的有状态假指标跑 `run_regression`，共享实例下多数 case 读到别的 case 的分数；每次评估新建实例则互不干扰。详见新增测试。
+
+### 根因 2（Important）：结构化输出依赖 langchain-openai 默认 json_schema
+
+- 调用链：`OpenAICompatibleDeepEvalLLM.generate/a_generate`（`extraction/deepeval_judge.py:206/214`）调用 `chat_model.with_structured_output(schema)`，未指定 `method`。已确认安装的 langchain-openai 签名为 `method: Literal['function_calling','json_mode','json_schema'] = 'json_schema'`，即默认走 OpenAI JSON Schema `response_format`。
+- YUNWU/deepseek-v4-flash OpenAI 兼容网关对 OpenAI JSON Schema `response_format` 的支持**未经验证**（无凭据，不能假装验证真实端点）；现有测试只覆盖“`with_structured_output` 直接返回预解析 Pydantic 对象”的路径，AIMessage 携带 JSON 文本的解析路径没有回归测试。
+- 对策：显式选择 `method="function_calling"`（OpenAI tools，OpenAI 兼容网关普遍支持）；运行时不接受 `method` 关键字（如测试 FakeChatModel、旧版 runnable）时回退到提供方默认行为；无论哪种路径，返回的 JSON 文本仍由 `_normalize_generation_result` 解析并按 schema 校验（prompt/schema 解析兜底）。
+
+### Minor 复述（同一修复波次）
+
+单模式下基线标志被静默忽略；基线名未校验可路径穿越；缺失基线报裸 FileNotFoundError；`test_build_e2e_cases_*` 存在空洞断言（truthiness 往返、`design_key` 值不在键集合中）；`APPLICATION_VERSION` 是硬编码字面量；`regression.py` 直接引用 `pipeline` 的私有助手 `_card`/`_gse_context`。
+
+# Final review fix round 2（两处测试修正）
+
+## 修正 1：test_structured_output_without_schema_never_calls_with_structured_output
+
+- 失败原因：纯文本路径 `model.generate("hello")` 直接调用 `chat_model.invoke(prompt)`（`extraction/deepeval_judge.py:226`），测试替身 `RecordingModel` 只实现了 `with_structured_output` 而没有 `invoke`，抛 `AttributeError`。
+- 修正：给 `RecordingModel` 增加 `invoke` 方法（返回 `AIMessage(content="plain text")`），使替身对纯文本路径合法；断言 `chat_model.calls == []` 不变，仍验证纯文本路径从未调用 `with_structured_output`。
+
+## 修正 2：test_compare_baseline_missing_directory_raises_friendly_error
+
+- 失败原因：断言期待 `"run with --save-baseline NAME first"`，而实现（`extraction/regression.py:248`）的友好文案是 `"(save one with --save-baseline NAME first)"`。
+- 修正：断言改为匹配实现的 `"save one with --save-baseline NAME first"`；`pytest.raises(..., match="baseline not found")` 前缀检查保留，检查强度未降低。
+
+## 结果
+
+- 聚焦命令：`pytest tests/test_deepeval_judge.py::test_structured_output_without_schema_never_calls_with_structured_output tests/test_regression.py::test_compare_baseline_missing_directory_raises_friendly_error` → 2 passed。
+- 受影响三个测试文件：89 passed；全量套件：134 passed；`git diff --check` 无输出。
