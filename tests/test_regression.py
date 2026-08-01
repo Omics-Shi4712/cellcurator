@@ -224,6 +224,16 @@ def test_run_regression_writes_ordered_artifacts_and_summary(tmp_path):
     assert "average_score" in (artifact_dir / "summary.md").read_text(encoding="utf-8")
 
 
+def test_run_regression_result_paths_are_safe_for_entity_ids_with_path_separators(tmp_path):
+    case = make_input("GSE/../../outside")
+    report = run_regression([case], ScoreEvaluator(0.82), tmp_path, max_concurrency=1)
+
+    result_path = Path(json.loads((report.artifact_dir / "report.json").read_text())["result_paths"][0])
+    assert result_path == report.artifact_dir / "result-0000.json"
+    assert result_path.is_file()
+    assert result_path.parent == report.artifact_dir
+
+
 def test_save_baseline_writes_manifest_without_secrets_and_refuses_overwrite(tmp_path):
     run = run_regression([make_input("GSE1")], ScoreEvaluator(0.9), tmp_path, max_concurrency=1)
 

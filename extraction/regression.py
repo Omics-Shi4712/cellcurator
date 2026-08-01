@@ -147,7 +147,7 @@ def run_regression(cases: Sequence[JudgeInput], evaluator: DeepEvalEvaluator, ou
     (artifact / "results.json").write_text(json.dumps([_dump(r) for r in results], ensure_ascii=False, indent=2), encoding="utf-8")
     result_paths = []
     for index, result in enumerate(results):
-        result_path = artifact / f"result-{index:04d}-{result.entity_id}.json"
+        result_path = artifact / f"result-{index:04d}.json"
         result_path.write_text(json.dumps(_dump(result), ensure_ascii=False, indent=2), encoding="utf-8")
         result_paths.append(str(result_path))
     report = asdict(summary) | {"run_id": run_id, "total_cases": summary.total_cases, "result_paths": result_paths}

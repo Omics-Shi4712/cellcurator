@@ -43,3 +43,8 @@ Addressed all review findings for Task 4; Task 5 remains out of scope.
 - `uv run pytest tests/test_regression.py -q` -> 16 passed
 - `uv run pytest -q` -> 78 passed
 - `git diff --check` -> passed
+
+## Round 2 fix report
+
+- Per-case result artifacts now use zero-padded input indexes only, preventing entity IDs from creating nested or invalid paths while preserving `result_paths` ordering.
+- Added a focused regression test using an entity ID containing path separators.
