@@ -25,6 +25,7 @@ env/
 *~
 
 # Runtime files and generated matrices
+.worktrees/
 *.log
 *.tmp
 *.temp
