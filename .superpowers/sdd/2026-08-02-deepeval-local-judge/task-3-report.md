@@ -21,6 +21,26 @@ Task 3 replaces the legacy single-case Judge path with the local DeepEval facade
 - Required repository scan: matches remain only in pre-existing design/plan documentation under `docs/`; no source, test, README, or environment reference remains.
 - `git diff --check`: passed.
 
+## Round 1 Fix
+
+- `run_judge` preserves evaluator behavior and records the supplied `model_name`; the focused test covers the returned model.
+- The dependency contract now parses `pyproject.toml` and uses a transparent repository assertion without hiding the legacy package token.
+
+### Exact Residual Scan Evidence
+
+Command:
+
+```bash
+rg -n -i "langfuse|optional_langfuse|publish_langfuse" . -g '!uv.lock' -g '!data_projects/test/all_databases.ndjson'
+```
+
+Output: the scan returned only the pre-existing Task 3 design/plan documentation matches under `docs/`; it returned no source, test, README, or environment matches. Exit status: `0`.
+
+```text
+SCAN_EXIT=0
+DIFF_CHECK_EXIT=0
+```
+
 ## Self-review
 
 - The single-case CLI still requires both `--input` and `--output-dir`, retains input-required errors, and prints the local result path.

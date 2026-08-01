@@ -55,6 +55,7 @@ def test_run_judge_uses_deepeval_and_keeps_artifact_path(tmp_path, fake_evaluato
     )
     path = write_judge_result(result, tmp_path / "out")
     assert result.task_name == "extract_gsm_facts"
+    assert result.model == "deepseek-v4-flash"
     assert path.parts[-3:-1] == ("judge_results", "extract_gsm_facts")
     assert json.loads(path.read_text(encoding="utf-8"))["details"]["run_mode"] == "single"
 

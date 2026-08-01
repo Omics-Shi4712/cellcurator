@@ -34,7 +34,8 @@ def run_judge(
         candidate_output=candidate_output,
         source_prompt_version=source_prompt_version,
     )
-    return evaluate_judge_input(payload, evaluator, run_mode=run_mode)
+    result = evaluate_judge_input(payload, evaluator, run_mode=run_mode)
+    return result.model_copy(update={"model": model_name})
 
 
 def write_judge_result(result: JudgeResult, output_dir: Path) -> Path:
