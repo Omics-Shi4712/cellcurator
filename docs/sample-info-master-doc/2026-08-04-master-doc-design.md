@@ -75,3 +75,18 @@
 - 数据表以表格块嵌入；35 列宽度大，接受横向滚动。
 - 流程图：优先用 mermaid 代码块嵌入（可后续更新）；或按 lark-doc 技能选型。
 - 创建后与用户核对渲染效果（表格宽度、流程图显示、链接可用）。
+
+## 7. 评审后调整（2026-08-04 用户 review 后）
+
+1. **数据表格独立为飞书电子表格**：因内嵌大表（35 列）占满文档、不便管理，改为新建电子表格文件
+   「样本信息抽取数据 v1/v2」（token `YwstslgSoh6zhltrwctcfGqPnx5`），内含 `v1`（25 列/11 行，
+   sheet `a54405`）、`v2`（35 列/14 行，sheet `HBcyge`）两个子表，数据由本地 CSV 灌入。
+   主文档 v1/v2 详情处的两个内嵌大表替换为对该表格的引用（`<cite type="doc" file-type="sheets">`，
+   点击直达对应 sheet）。
+   - 注：`<sheet>` 块经 `block_replace` 会新建空白表而非引用已有表，因此改用 `<cite>` 引用方案。
+2. **流程图细化**：主文档「抽取流水线」的简单流程图替换为基于 `extraction/pipeline.py` 真实
+   流水线的详细版（prepare 汇总 GSM → 论文摘要压缩 → 1A 设计发现[含超预算压缩] → 1B GSM 分配
+   → 1C 关系抽取[每批 ≤10] → 并行 Stage2 单 GSM 事实 → 确定性合并 → 写 sample_info.csv）。
+3. **数据构建素材**：`master-doc-build/{pack_sheets.py, sheets_payload.json, data_spreadsheet.txt}`
+   记录建表来源；v1/v2 CSV 仍为权威数据快照。
+
