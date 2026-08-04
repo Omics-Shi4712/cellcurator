@@ -88,7 +88,7 @@ def build_e2e_cases(inputs: ExtractionInputs, graph_result: dict[str, Any]) -> l
             briefs = result.paper_briefs or legacy_papers.get(gse)
             if briefs: evidence["paper_briefs"] = briefs
             cases.append(JudgeInput(task_name="extract_design_relationships", entity_id=f"{gse}/{d.design['design_id']}",
-                evidence=evidence, candidate_output=d.relations, source_prompt_version=APPLICATION_VERSION))
+                evidence=evidence, candidate_output={"records": list(d.relations.values())}, source_prompt_version=APPLICATION_VERSION))
     for gsm in (gsm for gse in inputs.gse_ids for gsm in inputs.official_gsms.get(gse, ())):
         fact = facts.get(gsm)
         if fact is None or isinstance(fact, Exception): continue
