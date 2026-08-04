@@ -9,9 +9,9 @@ from .deepeval_judge import (
     DeepEvalEvaluator,
     JUDGE_TASKS,
     evaluate_judge_input,
-    judge_prompt,
 )
 from .models import JudgeInput, JudgeResult
+from .prompts import judge_prompt
 
 
 def run_judge(

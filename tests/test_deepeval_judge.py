@@ -500,3 +500,40 @@ def test_importing_evaluator_overrides_conflicting_privacy_env(monkeypatch):
     importlib.reload(importlib.import_module("extraction.deepeval_judge"))
     assert os.environ["DEEPEVAL_TELEMETRY_OPT_OUT"] == "true"
     assert os.environ["ERROR_REPORTING"] == "false"
+
+
+def test_evaluate_default_language_uses_chinese_input(monkeypatch, fake_evaluator):
+    captured = {}
+
+    def fake_geval(metric, test_case):
+        captured["input"] = test_case.input
+        return MetricResult(0.9, "semantically sound")
+
+    monkeypatch.setattr("extraction.deepeval_judge.run_geval", fake_geval)
+    monkeypatch.setattr(
+        "extraction.deepeval_judge.run_faithfulness",
+        lambda *args, **kwargs: MetricResult(0.8, "supported by evidence"),
+    )
+    evaluate_judge_input(make_judge_input(), fake_evaluator)
+    assert "评测任务" in captured["input"]
+    assert "评测标准" in captured["input"]
+
+
+def test_evaluate_language_en_uses_english_input_and_rubric(monkeypatch, fake_chat_model):
+    captured = {}
+
+    def fake_geval(metric, test_case):
+        captured["input"] = test_case.input
+        return MetricResult(0.9, "semantically sound")
+
+    monkeypatch.setattr("extraction.deepeval_judge.run_geval", fake_geval)
+    monkeypatch.setattr(
+        "extraction.deepeval_judge.run_faithfulness",
+        lambda *args, **kwargs: MetricResult(0.8, "supported by evidence"),
+    )
+    evaluator = build_deepeval_evaluator(fake_chat_model, language="en")
+    result = evaluate_judge_input(make_judge_input(), evaluator)
+    assert "Evaluation task" in captured["input"]
+    assert "Evaluation criteria" in captured["input"]
+    assert "unit conversion" in evaluator.task_definitions["extract_gsm_facts"].criteria
+    assert result.verdict.verdict == "pass"
