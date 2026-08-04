@@ -192,10 +192,10 @@ def _strip_json_fence(value: str) -> str:
 class OpenAICompatibleDeepEvalLLM(DeepEvalBaseLLM):
     """Adapt a LangChain ChatOpenAI-compatible runnable to DeepEval.
 
-    结构化输出兼容性假设：YUNWU/deepseek-v4-flash OpenAI 兼容网关对 OpenAI
-    JSON Schema ``response_format``（langchain-openai 默认 ``json_schema``）
-    的支持未经验证，因此本适配器显式选择 ``function_calling``（OpenAI tools，
-    兼容网关普遍支持）。若运行时不接受 ``method`` 关键字（测试替身或旧版
+    结构化输出兼容性假设：OPENLUX/deepseek-v4-flash OpenAI 兼容网关在
+    thinking mode 下不支持 ``tool_choice``（``function_calling`` 会因此被拒），
+    但支持 OpenAI JSON Schema ``response_format``，因此本适配器显式选择
+    ``json_schema``。若运行时不接受 ``method`` 关键字（测试替身或旧版
     runnable），回退到提供方默认行为；任何路径下返回的 JSON 文本都会在
     ``_normalize_generation_result`` 中解析并按 schema 校验（prompt/schema
     解析兜底），失败由调用方按指标异常处理，绝不伪造分数。
@@ -215,7 +215,7 @@ class OpenAICompatibleDeepEvalLLM(DeepEvalBaseLLM):
         if factory is None:
             return self._chat_model
         try:
-            return factory(schema, method="function_calling")
+            return factory(schema, method="json_schema")
         except TypeError:
             # 不接受 method 关键字（如测试 FakeChatModel 或旧版 runnable）时
             # 使用提供方默认策略；JSON 文本解析兜底仍然生效。

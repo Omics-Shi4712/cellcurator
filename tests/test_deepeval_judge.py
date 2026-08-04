@@ -97,8 +97,8 @@ async def test_custom_deepeval_model_supports_async_text_and_schema(fake_chat_mo
     assert (await model.a_generate("judge", schema=ScoreReason)).reason == "structured result"
 
 
-def test_structured_output_requests_function_calling_and_parses_json_text():
-    """适配器显式选择 function_calling，并把 AIMessage 的 JSON 文本解析进 schema。"""
+def test_structured_output_requests_json_schema_and_parses_json_text():
+    """适配器显式选择 json_schema，并把 AIMessage 的 JSON 文本解析进 schema。"""
     class RecordingModel:
         def __init__(self):
             self.calls = []
@@ -121,12 +121,12 @@ def test_structured_output_requests_function_calling_and_parses_json_text():
     assert model.generate("judge", schema=ScoreReason) == ScoreReason(
         score=0.7, reason="json text"
     )
-    assert chat_model.calls == [(ScoreReason, "function_calling")]
+    assert chat_model.calls == [(ScoreReason, "json_schema")]
 
 
 @pytest.mark.asyncio
-async def test_structured_output_async_path_also_requests_function_calling():
-    """a_generate 同样显式选择 function_calling 并解析 JSON 文本。"""
+async def test_structured_output_async_path_also_requests_json_schema():
+    """a_generate 同样显式选择 json_schema 并解析 JSON 文本。"""
     class RecordingModel:
         def __init__(self):
             self.calls = []
@@ -144,7 +144,7 @@ async def test_structured_output_async_path_also_requests_function_calling():
     model = OpenAICompatibleDeepEvalLLM(chat_model, "deepseek-v4-flash")
 
     assert (await model.a_generate("judge", schema=ScoreReason)).reason == "async json text"
-    assert chat_model.calls == [(ScoreReason, "function_calling")]
+    assert chat_model.calls == [(ScoreReason, "json_schema")]
 
 
 def test_structured_output_falls_back_when_runnable_rejects_method_kwarg():
