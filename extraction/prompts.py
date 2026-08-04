@@ -5,10 +5,19 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from pydantic import BaseModel
+
+
+def _json_default(value: Any) -> Any:
+    """Convert supported structured values before compact JSON encoding."""
+    if isinstance(value, BaseModel):
+        return value.model_dump(mode="json", by_alias=True)
+    raise TypeError(f"value of type {type(value).__name__} is not JSON compatible")
+
 
 def _json(value: Any) -> str:
     """稳定渲染模型上下文，便于缓存 hash 和人工复现。"""
-    return json.dumps(value, ensure_ascii=False, sort_keys=True)
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, default=_json_default)
 
 
 COMMON = """你是一名专业的生物医学文献与组学数据整理专家，当前任务是从 GEO 元数据中抽取结构化信息。只依据提供的 GEO 元数据，不使用外部知识。输出必须是合法 JSON，并包含示例中的全部字段。除任务明确允许 null 的字段外，无法可靠填写时使用 `unknown: <具体中文原因>`；不能只写 unknown、空字符串、N/A 或 null。对于模型生成的自由文本，如果当前任务允许使用的来源同时给出某缩写及其英文全称，则该缩写在单元格首次出现时写成 `缩写 (英文全称)`；来源没有全称时不得依靠外部知识补写。GSM、GSE、PMID、DOID 等数据库 ID，以及 scRNA-seq、snRNA-seq、CITE-seq 等规范技术名不强制展开。仅返回 JSON。"""
@@ -238,3 +247,183 @@ Field rules:
 - Sequencing method: record the data modality or detection method supported by this GSM's library, source, and description fields.
 Output: {{"Sampling time":"...","Sampling location":"...","Sampling location category":"...","Sampling cell":"...","Cell sorting":"...","Number of cells in the sample":"...","Technology":"...","Age":"...","Sequencing method":"..."}}.
 Current GSM: {_json(context)}"""
+
+
+# ---------------------------------------------------------------------------
+# Judge 裁判提示词（DeepEval 本地评测）。与生产抽取提示词一致，中英两版。
+# ---------------------------------------------------------------------------
+
+JUDGE_ROLE = "你是一个严格的 GEO 单细胞元数据抽取质量评审员。只依据提供的证据，不使用外部知识。"
+JUDGE_ROLE_EN = (
+    "You are a strict quality reviewer for GEO single-cell metadata extraction. "
+    "Judge only from the supplied evidence and never use outside knowledge."
+)
+
+JUDGE_RUBRICS: dict[str, dict[str, Any]] = {
+    "discover_experiment_designs": {
+        "criteria": (
+            "只依据提供的证据判断设计是否真正具有干预时序；检查干预臂拆分、至少两个明确采样阶段、"
+            "伪时序排除、EMT 判定和 include/exclude/uncertain 的证据理由。不得使用外部知识补全事实。"
+        ),
+        "evaluation_steps": (
+            "只使用 retrieval_context 中的证据，不用外部知识补全实验事实。",
+            "核对干预时序、干预臂、采样阶段和配对关系是否被候选输出正确表达。",
+            "检查伪时序、EMT relevance 与 status/status_reason 是否符合证据边界。",
+            "对证据未覆盖的结论降低评价，不因 JSON 结构完整而默认正确。",
+            "给出候选输出中最具体的语义错误或证据支持理由。",
+        ),
+    },
+    "assign_gsms_to_designs": {
+        "criteria": (
+            "只依据提供的证据判断每个 GSM 是否被正确分配到实验设计；检查完整覆盖、共享 Baseline、"
+            "多设计归属、未分配原因和设计准入边界，禁止凭空添加或遗漏 GSM。"
+        ),
+        "evaluation_steps": (
+            "只使用 retrieval_context 中的证据，不使用外部知识推断 GSM 归属。",
+            "核对每个证据中的 GSM 是否被分配、未分配或按规则共享，且没有非法重复。",
+            "检查 design_key、unassigned reason 和设计准入边界是否得到证据支持。",
+            "把覆盖、重复和遗漏等确定性契约问题与语义问题分别考虑。",
+            "证据不足时降低评价，并说明具体缺少的归属依据。",
+        ),
+    },
+    "extract_design_relationships": {
+        "criteria": (
+            "只依据提供的证据判断关系字段是否严格归属于当前 GSM 和当前实验设计；检查 Patient ID 的"
+            "广义实验单位语义、Therapeutic regimen recorded in the data source 与 Therapeutic regimen、"
+            "Cancer subtype recorded in the data source 与 Cancer subtype 的原始/规范表达，以及剂量、"
+            "Original response status、Response group 和 Response group category；禁止把组级信息无条件下推。"
+        ),
+        "evaluation_steps": (
+            "只使用 retrieval_context 中的证据，不用外部知识补足关系字段。",
+            "逐条核对当前设计成员的 Patient ID、治疗、剂量、癌种和疗效字段来源。",
+            "检查 recorded 与规范字段是否区分，并拒绝没有逐样本依据的组级下推。",
+            "核对 records 是否与证据中的 GSM 一一对应且没有额外样本。",
+            "证据不支持时要求 unknown 及具体原因，而不是猜测具体值。",
+        ),
+    },
+    "extract_gsm_facts": {
+        "criteria": (
+            "只依据提供的当前 GSM 证据判断 GSM-only 事实；检查 Sampling time 是否规范表达但未执行单位换算"
+            "或日期计算、Sampling location 是否为最具体实际采样部位、Sampling cell 与 Cell sorting 是否区分、"
+            "Technology 是否为建库技术且未混入 Platform，以及细胞数、年龄、测序方法和 unknown 回填；"
+            "禁止借用其他样本或论文信息。"
+        ),
+        "evaluation_steps": (
+            "只使用 retrieval_context 中当前 GSM 的证据，不使用其他 GSM、论文或外部知识。",
+            "核对九个事实字段是否来自当前 GSM，并区分采样细胞、最终入库细胞和分选信息。",
+            "检查 Sampling time、Sampling location 和 Technology 是否按项目定义表达且未越界换算。",
+            "未知字段必须写出非空的证据原因，不能通过猜测填充或删除样本。",
+            "指出最具体的字段错误、证据支撑或证据缺口。",
+        ),
+    },
+}
+
+JUDGE_RUBRICS_EN: dict[str, dict[str, Any]] = {
+    "discover_experiment_designs": {
+        "criteria": (
+            "Judge, using only the supplied evidence, whether the design genuinely has an intervention "
+            "timeline; check intervention-arm splitting, at least two explicit sampling stages, exclusion "
+            "of pseudo-timelines, EMT determination, and the evidence basis for include/exclude/uncertain. "
+            "Do not supplement facts with outside knowledge."
+        ),
+        "evaluation_steps": (
+            "Use only the evidence in retrieval_context; do not supplement experimental facts with outside knowledge.",
+            "Verify that the intervention timeline, intervention arms, sampling stages, and pairing relationships are correctly expressed in the candidate output.",
+            "Check that pseudo-timelines, EMT relevance, and status/status_reason stay within the evidence boundary.",
+            "Downgrade conclusions not covered by the evidence; do not assume correctness merely because the JSON structure is complete.",
+            "Point out the most specific semantic error or evidence-supported reason in the candidate output.",
+        ),
+    },
+    "assign_gsms_to_designs": {
+        "criteria": (
+            "Judge, using only the supplied evidence, whether each GSM is correctly assigned to experimental "
+            "designs; check complete coverage, shared Baselines, multi-design membership, unassigned reasons, "
+            "and design admission boundaries; do not invent or omit GSMs."
+        ),
+        "evaluation_steps": (
+            "Use only the evidence in retrieval_context; do not infer GSM membership from outside knowledge.",
+            "Verify that each evidenced GSM is assigned, unassigned, or shared per the rules, with no illegal duplication.",
+            "Check that design_key, unassigned reasons, and design admission boundaries are supported by evidence.",
+            "Consider deterministic contract issues such as coverage, duplication, and omission separately from semantic issues.",
+            "Downgrade when evidence is insufficient and state the specific missing membership basis.",
+        ),
+    },
+    "extract_design_relationships": {
+        "criteria": (
+            "Judge, using only the supplied evidence, whether the relationship fields strictly belong to the "
+            "current GSM and current experimental design; check the generalized experimental-unit semantics of "
+            "Patient ID, the raw/normalized expressions of Therapeutic regimen recorded in the data source vs "
+            "Therapeutic regimen and Cancer subtype recorded in the data source vs Cancer subtype, plus dosage, "
+            "Original response status, Response group, and Response group category; do not unconditionally push "
+            "group-level information down."
+        ),
+        "evaluation_steps": (
+            "Use only the evidence in retrieval_context; do not supplement relationship fields with outside knowledge.",
+            "Check the source of Patient ID, treatment, dosage, cancer type, and response fields for each current design member.",
+            "Check that recorded and normalized fields are distinguished, and reject group-level down-pushing without per-sample support.",
+            "Verify that records correspond one-to-one with the evidenced GSMs and contain no extra samples.",
+            "Require unknown with a specific reason when evidence does not support a value, instead of guessing a concrete value.",
+        ),
+    },
+    "extract_gsm_facts": {
+        "criteria": (
+            "Judge GSM-only facts using only the supplied current-GSM evidence; check that Sampling time is "
+            "normalized without unit conversion or date calculation, Sampling location is the most specific "
+            "actual sampling site, Sampling cell is distinguished from Cell sorting, Technology is a "
+            "library-construction technology not mixed with Platform, plus cell count, age, sequencing method, "
+            "and unknown backfilling; do not borrow from other samples or papers."
+        ),
+        "evaluation_steps": (
+            "Use only the current GSM's evidence in retrieval_context; do not use other GSMs, papers, or outside knowledge.",
+            "Verify that the nine fact fields come from the current GSM and distinguish sampled cells, final loaded cells, and sorting information.",
+            "Check that Sampling time, Sampling location, and Technology follow project definitions without out-of-scope conversion.",
+            "Unknown fields must carry a non-empty evidence reason; do not fill by guessing or drop samples.",
+            "Point out the most specific field error, evidence support, or evidence gap.",
+        ),
+    },
+}
+
+JUDGE_INPUT_TEMPLATE = "评测任务：{task_name}\n评测标准：{criteria}\n实体：{entity_id}"
+JUDGE_INPUT_TEMPLATE_EN = "Evaluation task: {task_name}\nEvaluation criteria: {criteria}\nEntity: {entity_id}"
+
+# 标签含结尾冒号，保证中英两版输出格式一致。
+_JUDGE_LABELS_ZH = ("任务：", "评审标准：", "固定评估步骤：\n", "输入：")
+_JUDGE_LABELS_EN = ("Task: ", "Evaluation criteria: ", "Fixed evaluation steps:\n", "Input: ")
+
+
+def _check_judge_language(language: str) -> None:
+    if language not in {"zh", "en"}:
+        raise ValueError("language must be 'zh' or 'en'")
+
+
+def judge_input_text(
+    task_name: str, criteria: str, entity_id: str, *, language: str = "zh"
+) -> str:
+    """渲染 DeepEval LLMTestCase 的 input：评测任务、评测标准与实体。"""
+    _check_judge_language(language)
+    template = JUDGE_INPUT_TEMPLATE_EN if language == "en" else JUDGE_INPUT_TEMPLATE
+    return template.format(task_name=task_name, criteria=criteria, entity_id=entity_id)
+
+
+def judge_prompt(context: dict[str, Any], *, language: str = "zh") -> str:
+    """返回任务的评审标准与固定评估步骤（兼容调用者使用的完整文本）。"""
+    _check_judge_language(language)
+    task_name = context["task_name"]
+    rubrics = JUDGE_RUBRICS_EN if language == "en" else JUDGE_RUBRICS
+    rubric = rubrics.get(task_name)
+    if rubric is None:
+        raise ValueError(f"no judge rubric for task: {task_name}")
+    steps = "\n".join(
+        f"{index}. {step}" for index, step in enumerate(rubric["evaluation_steps"], 1)
+    )
+    role = JUDGE_ROLE_EN if language == "en" else JUDGE_ROLE
+    task_label, criteria_label, steps_label, input_label = (
+        _JUDGE_LABELS_EN if language == "en" else _JUDGE_LABELS_ZH
+    )
+    return (
+        f"{role}\n"
+        f"{task_label}{task_name}\n"
+        f"{criteria_label}{rubric['criteria']}\n"
+        f"{steps_label}{steps}\n"
+        f"{input_label}{_json(context)}"
+    )
