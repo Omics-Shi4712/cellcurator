@@ -1,0 +1,14 @@
+<h1>五、开放问题与下一步</h1>
+<h2>新增需求（待定）</h2>
+<ul>
+<li>第二阶段的提取改成通用性</li>
+<li>Experiment design ID 长期固定</li>
+<li>Sampling location category 定义待定</li>
+<li>Sampling location 以原文为准，先不做统一标准化</li>
+</ul>
+<h2>评审遗留</h2>
+<ul>
+<li>Technology 字段幻觉修复（提示词与「禁外部知识」自相矛盾，需改写常用示例）</li>
+<li>Sampling time 分类规范（Baseline 统一）</li>
+<li>Number of cells 缺失较多，探索从测序文件获取</li>
+</ul>

@@ -1,0 +1,350 @@
+<h1>三、版本详情</h1>
+<h2>v1（2026-07-29 前）</h2>
+<h3>变更说明</h3>
+<p>首版小批量抽取，输出 25 列中文样本表，覆盖 GSE116481、GSE147989、GSE155953，共 4 个实验设计 / 11 行。</p>
+<h3>数据表（25 列 · 中文）</h3>
+<table>
+<thead><tr>
+<th background-color="light-gray">Experiment design</th>
+<th background-color="light-gray">Sample ID</th>
+<th background-color="light-gray">Subject/Model ID</th>
+<th background-color="light-gray">Intervention</th>
+<th background-color="light-gray">Additional intervention information</th>
+<th background-color="light-gray">Intervention type</th>
+<th background-color="light-gray">Administration dosage</th>
+<th background-color="light-gray">Cancer subtype recorded in the data source</th>
+<th background-color="light-gray">Primary or Metastatic</th>
+<th background-color="light-gray">Additional information about the cancer</th>
+<th background-color="light-gray">Sampling time</th>
+<th background-color="light-gray">Sampling location</th>
+<th background-color="light-gray">Sampling location category</th>
+<th background-color="light-gray">Sampling cell</th>
+<th background-color="light-gray">Cell sorting</th>
+<th background-color="light-gray">Number of cells in the sample</th>
+<th background-color="light-gray">Source</th>
+<th background-color="light-gray">Source dataset</th>
+<th background-color="light-gray">Reference (PubMed ID)</th>
+<th background-color="light-gray">Technology</th>
+<th background-color="light-gray">Species</th>
+<th background-color="light-gray">Age</th>
+<th background-color="light-gray">Sequencing method</th>
+<th background-color="light-gray">EMT relevance</th>
+<th background-color="light-gray">Experiment design ID</th>
+</tr></thead>
+<tbody>
+<tr>
+<td>一位AML患者在接受阿扎胞苷联合维奈托克治疗前、治疗后2天和4天，分别采集外周血单个核细胞进行单细胞RNA-seq，以监测同一研究对象在治疗干预过程中的纵向变化。</td>
+<td>GSM3239868</td>
+<td>unknown: 未提供患者/模型标识符</td>
+<td>Control</td>
+<td>采样前未接受当前设计的干预</td>
+<td>Control</td>
+<td>unknown: 采样前未接受当前设计的干预</td>
+<td>AML</td>
+<td>unknown: 输入中未提供原发或转移信息</td>
+<td>unknown: 输入中未提供额外癌症信息</td>
+<td>Day 0</td>
+<td>unknown: 仅提及PBMCs来源于AML患者，未说明具体采集部位</td>
+<td>unknown: 仅知为PBMCs，但PBMCs可从外周血或骨髓等分离，当前GSM未明确来源组织</td>
+<td>PBMCs</td>
+<td>unknown: 仅提及Ficoll分离单个核细胞，未记录任何分选步骤</td>
+<td>unknown: 数据经过质控过滤但未提供过滤前后的具体细胞数</td>
+<td>GEO</td>
+<td>GSE116481</td>
+<td>30420752</td>
+<td>10x Genomics 3' end library kit</td>
+<td>Homo sapiens</td>
+<td>unknown: 当前GSM未提供年龄信息</td>
+<td>scRNA-seq</td>
+<td>No</td>
+<td>GSE116481_D_17b71f6c</td>
+</tr>
+<tr>
+<td>一位AML患者在接受阿扎胞苷联合维奈托克治疗前、治疗后2天和4天，分别采集外周血单个核细胞进行单细胞RNA-seq，以监测同一研究对象在治疗干预过程中的纵向变化。</td>
+<td>GSM3239869</td>
+<td>unknown: 未提供患者/模型标识符</td>
+<td>阿扎胞苷联合维奈托克</td>
+<td>治疗后2天采样</td>
+<td>Drug</td>
+<td>unknown: 输入中未提供剂量信息</td>
+<td>AML</td>
+<td>unknown: 输入中未提供原发或转移信息</td>
+<td>unknown: 输入中未提供额外癌症信息</td>
+<td>Day 2</td>
+<td>unknown: 未记录具体取样身体部位</td>
+<td>外周血</td>
+<td>PBMCs</td>
+<td>unknown: 未记录分选过程</td>
+<td>unknown: 未记录细胞数量</td>
+<td>GEO</td>
+<td>GSE116481</td>
+<td>30420752</td>
+<td>10x Genomics</td>
+<td>Homo sapiens</td>
+<td>unknown: 未记录年龄</td>
+<td>scRNA-seq</td>
+<td>No</td>
+<td>GSE116481_D_17b71f6c</td>
+</tr>
+<tr>
+<td>一位AML患者在接受阿扎胞苷联合维奈托克治疗前、治疗后2天和4天，分别采集外周血单个核细胞进行单细胞RNA-seq，以监测同一研究对象在治疗干预过程中的纵向变化。</td>
+<td>GSM3239870</td>
+<td>unknown: 未提供患者/模型标识符</td>
+<td>阿扎胞苷联合维奈托克</td>
+<td>治疗后4天采样</td>
+<td>Drug</td>
+<td>unknown: 输入中未提供剂量信息</td>
+<td>AML</td>
+<td>unknown: 输入中未提供原发或转移信息</td>
+<td>unknown: 输入中未提供额外癌症信息</td>
+<td>Day 4</td>
+<td>PBMCs</td>
+<td>外周血</td>
+<td>PBMCs</td>
+<td>unknown: 仅描述Ficoll分离单个核细胞，未提及任何分选</td>
+<td>unknown: 未提供细胞数量信息</td>
+<td>GEO</td>
+<td>GSE116481</td>
+<td>30420752</td>
+<td>10x Genomics</td>
+<td>Homo sapiens</td>
+<td>unknown: 未提及患者年龄</td>
+<td>scRNA-seq</td>
+<td>No</td>
+<td>GSE116481_D_17b71f6c</td>
+</tr>
+<tr>
+<td>研究对象为两例新确诊AML患者的CD34+干/祖细胞，干预臂为cusatuzumab单药治疗，时间关系为同一患者治疗前（诊断时）与治疗后配对，配对方式为自身配对。</td>
+<td>GSM4451499</td>
+<td>C10</td>
+<td>Control</td>
+<td>Baseline: 采样前未接受当前设计的干预</td>
+<td>Control</td>
+<td>unknown: 采样前未接受当前设计的干预</td>
+<td>AML</td>
+<td>unknown: 输入中未明确提供该GSM的肿瘤分期或转移信息</td>
+<td>CD34+干/祖细胞，新确诊，诊断时采样</td>
+<td>at diagnosis</td>
+<td>blood</td>
+<td>外周血</td>
+<td>CD34+ stem/progenitor cells</td>
+<td>FACS</td>
+<td>unknown: 当前GSM未提供细胞数量信息</td>
+<td>GEO</td>
+<td>GSE147989</td>
+<td>32601337</td>
+<td>10x Genomics Chromium Single Cell 3' v2</td>
+<td>Homo sapiens</td>
+<td>unknown: 当前GSM未提供年龄信息</td>
+<td>scRNA-seq</td>
+<td>No</td>
+<td>GSE147989_D_87d49810</td>
+</tr>
+<tr>
+<td>研究对象为两例新确诊AML患者的CD34+干/祖细胞，干预臂为cusatuzumab单药治疗，时间关系为同一患者治疗前（诊断时）与治疗后配对，配对方式为自身配对。</td>
+<td>GSM4451500</td>
+<td>C10</td>
+<td>cusatuzumab</td>
+<td>单药治疗，治疗后C1D1采样</td>
+<td>Drug</td>
+<td>unknown: 输入中未提供给药剂量</td>
+<td>AML</td>
+<td>unknown: 输入中未明确提供该GSM的肿瘤分期或转移信息</td>
+<td>CD34+干/祖细胞，治疗后采样</td>
+<td>after cusatzumab monotherapy</td>
+<td>unknown: 仅提供source_name 'blood'，无法区分外周血或其他血液样本</td>
+<td>unknown: 仅提供source_name 'blood'，无法确定具体类别</td>
+<td>CD34+ stem/progenitor cells</td>
+<td>FACS-purified CD34+ AML stem/progenitor cells</td>
+<td>unknown: GSM中未提供细胞数信息</td>
+<td>GEO</td>
+<td>GSE147989</td>
+<td>32601337</td>
+<td>10X Chromium Single Cell 3' Library v2 Chemistry</td>
+<td>Homo sapiens</td>
+<td>unknown: GSM中未提供年龄信息</td>
+<td>scRNA-seq</td>
+<td>No</td>
+<td>GSE147989_D_87d49810</td>
+</tr>
+<tr>
+<td>研究对象为两例新确诊AML患者的CD34+干/祖细胞，干预臂为cusatuzumab单药治疗，时间关系为同一患者治疗前（诊断时）与治疗后配对，配对方式为自身配对。</td>
+<td>GSM4451501</td>
+<td>C8</td>
+<td>Control</td>
+<td>Baseline: 采样前未接受当前设计的干预</td>
+<td>Control</td>
+<td>unknown: 采样前未接受当前设计的干预</td>
+<td>AML</td>
+<td>unknown: 输入中未明确提供该GSM的肿瘤分期或转移信息</td>
+<td>CD34+干/祖细胞，新确诊，诊断时采样</td>
+<td>at diagnosis</td>
+<td>blood</td>
+<td>外周血</td>
+<td>CD34+ stem/progenitor cells</td>
+<td>FACS-purified</td>
+<td>unknown: 当前 GSM 未提供细胞数信息</td>
+<td>GEO</td>
+<td>GSE147989</td>
+<td>32601337</td>
+<td>10X Chromium Single Cell 3' Library v2 Chemistry</td>
+<td>Homo sapiens</td>
+<td>unknown: 当前 GSM 未提供年龄信息</td>
+<td>scRNA-seq</td>
+<td>No</td>
+<td>GSE147989_D_87d49810</td>
+</tr>
+<tr>
+<td>研究对象为两例新确诊AML患者的CD34+干/祖细胞，干预臂为cusatuzumab单药治疗，时间关系为同一患者治疗前（诊断时）与治疗后配对，配对方式为自身配对。</td>
+<td>GSM4451502</td>
+<td>C8</td>
+<td>cusatuzumab</td>
+<td>单药治疗，治疗后C1D1采样</td>
+<td>Drug</td>
+<td>unknown: 输入中未提供给药剂量</td>
+<td>AML</td>
+<td>unknown: 输入中未明确提供该GSM的肿瘤分期或转移信息</td>
+<td>CD34+干/祖细胞，治疗后采样</td>
+<td>after cusatzumab monotherapy</td>
+<td>blood</td>
+<td>外周血</td>
+<td>CD34+ stem/progenitor cells</td>
+<td>FACS-purified</td>
+<td>unknown: 当前GSM未提供细胞数</td>
+<td>GEO</td>
+<td>GSE147989</td>
+<td>32601337</td>
+<td>10x Chromium Single Cell 3' Library (v2 Chemistry)</td>
+<td>Homo sapiens</td>
+<td>unknown: 当前GSM未提供年龄信息</td>
+<td>scRNA-seq</td>
+<td>No</td>
+<td>GSE147989_D_87d49810</td>
+</tr>
+<tr>
+<td>研究对象为一名62岁结直肠癌患者的恶性腹水来源细胞，干预臂为化疗，设置化疗前采样和化疗后采样两个阶段，比较同一患者前后阶段的差异，并同时使用机械法和酶解法两种制备方法作为横向条件。</td>
+<td>GSM4716876</td>
+<td>62-year-old colorectal cancer patient</td>
+<td>Control</td>
+<td>Control</td>
+<td>Control</td>
+<td>unknown: 采样前未接受当前设计的干预</td>
+<td>colorectal cancer</td>
+<td>unknown: GSM仅描述为恶性腹水来源细胞，无法可靠判断原发或转移</td>
+<td>malignant ascites</td>
+<td>pre-treatment</td>
+<td>Ascites</td>
+<td>体腔积液</td>
+<td>Ascites-derived cells</td>
+<td>unknown: 未记录分选信息</td>
+<td>unknown: 未提供细胞数信息</td>
+<td>GEO</td>
+<td>GSE155953</td>
+<td>34708245</td>
+<td>10x Genomics Chromium Single Cell 3' v2</td>
+<td>Homo sapiens</td>
+<td>62</td>
+<td>scRNA-seq</td>
+<td>No</td>
+<td>GSE155953_D_79460162</td>
+</tr>
+<tr>
+<td>研究对象为一名62岁结直肠癌患者的恶性腹水来源细胞，干预臂为化疗，设置化疗前采样和化疗后采样两个阶段，比较同一患者前后阶段的差异，并同时使用机械法和酶解法两种制备方法作为横向条件。</td>
+<td>GSM4716877</td>
+<td>62-year-old colorectal cancer patient</td>
+<td>Control</td>
+<td>Control</td>
+<td>Control</td>
+<td>unknown: 采样前未接受当前设计的干预</td>
+<td>colorectal cancer</td>
+<td>unknown: GSM仅描述为恶性腹水来源细胞，无法可靠判断原发或转移</td>
+<td>malignant ascites</td>
+<td>pre-treatment</td>
+<td>Ascites</td>
+<td>体腔积液</td>
+<td>Ascites-derived cells</td>
+<td>unknown: 未记录分选信息</td>
+<td>unknown: 该GSM未提供细胞数量信息</td>
+<td>GEO</td>
+<td>GSE155953</td>
+<td>34708245</td>
+<td>10x Genomics Chromium Single Cell 3' v2</td>
+<td>Homo sapiens</td>
+<td>62</td>
+<td>scRNA-seq</td>
+<td>No</td>
+<td>GSE155953_D_79460162</td>
+</tr>
+<tr>
+<td>研究对象为一名62岁结直肠癌患者的恶性腹水来源细胞，干预臂为化疗，设置化疗前采样和化疗后采样两个阶段，比较同一患者前后阶段的差异，并同时使用机械法和酶解法两种制备方法作为横向条件。</td>
+<td>GSM4716878</td>
+<td>62-year-old colorectal cancer patient</td>
+<td>chemotherapy</td>
+<td>post-treatment</td>
+<td>Drug</td>
+<td>unknown: 输入中未提供剂量信息</td>
+<td>colorectal cancer</td>
+<td>unknown: GSM仅描述为恶性腹水来源细胞，无法可靠判断原发或转移</td>
+<td>malignant ascites</td>
+<td>post-treatment</td>
+<td>Ascites</td>
+<td>体腔积液</td>
+<td>Ascites-derived cells</td>
+<td>unknown: 未记录任何分选信息</td>
+<td>unknown: 提供的元数据中未记录细胞数</td>
+<td>GEO</td>
+<td>GSE155953</td>
+<td>34708245</td>
+<td>10x Genomics Chromium Single Cell 3' v2</td>
+<td>Homo sapiens</td>
+<td>62</td>
+<td>scRNA-seq</td>
+<td>No</td>
+<td>GSE155953_D_79460162</td>
+</tr>
+<tr>
+<td>研究对象为一名62岁结直肠癌患者的恶性腹水来源细胞，干预臂为化疗，设置化疗前采样和化疗后采样两个阶段，比较同一患者前后阶段的差异，并同时使用机械法和酶解法两种制备方法作为横向条件。</td>
+<td>GSM4716879</td>
+<td>62-year-old colorectal cancer patient</td>
+<td>chemotherapy</td>
+<td>post-treatment</td>
+<td>Drug</td>
+<td>unknown: 输入中未提供剂量信息</td>
+<td>colorectal cancer</td>
+<td>unknown: GSM仅描述为恶性腹水来源细胞，无法可靠判断原发或转移</td>
+<td>malignant ascites</td>
+<td>post-treatment</td>
+<td>Ascites-derived cells</td>
+<td>体腔积液</td>
+<td>Ascites-derived cells</td>
+<td>unknown: 未记录分选信息</td>
+<td>unknown: 未提供细胞数信息</td>
+<td>GEO</td>
+<td>GSE155953</td>
+<td>34708245</td>
+<td>10x Genomics Chromium Single Cell 3' v2</td>
+<td>Homo sapiens</td>
+<td>62</td>
+<td>scRNA-seq</td>
+<td>No</td>
+<td>GSE155953_D_79460162</td>
+</tr>
+</tbody>
+</table>
+<h3>7.29 评审意见</h3>
+<ul>
+<li>Technology 字段需标准化统一（相同 GSM 结果语义一致但写法不统一）</li>
+<li>表头顺序调整；表述用英文</li>
+<li>关注缺少的表头，与 scCT-DB 对齐；缺少 Platform</li>
+<li>GSE155953 采样时间可能对不上，需确认治疗前/后配对方式</li>
+<li>年龄：GSM 表格可能有，也可能在 PubMed 中</li>
+<li>额外信息字段：缩写词后应带全称</li>
+<li>Administration dosage 可能需要从 PubMed 提取</li>
+<li>Sampling time 规范分类（治疗前/治疗后/Baseline）</li>
+<li>Sampling location category 按癌症类型分类；Sampling location 取 GSM 最具体采样部位</li>
+<li>Sampling cell 与 Cell sorting 概念需区分明确</li>
+<li>Number of cells 可能需从测序文件获取（缺失较多）</li>
+</ul>
+<h3>结论</h3>
+<p>上述意见大部分在 v2 中吸收（见 v2 详情），遗留问题见「五、开放问题」。</p>
+<p>参考源文档：<cite type="doc" doc-id="LHm4dZL1KokQuRx7jJhc4EzIntr"></cite></p>
