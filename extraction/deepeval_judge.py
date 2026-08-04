@@ -24,6 +24,7 @@ from deepeval.test_case import LLMTestCase, SingleTurnParams
 from pydantic import BaseModel
 
 from .models import JudgeInput, JudgeMetricResult, JudgeResult, JudgeVerdict
+from .prompts import JUDGE_RUBRICS, JUDGE_RUBRICS_EN, judge_input_text
 
 
 GEVAL_WEIGHT = 0.7
@@ -52,68 +53,23 @@ class TaskDefinition:
     evaluation_steps: tuple[str, ...]
 
 
-TASK_DEFINITIONS: Mapping[str, TaskDefinition] = {
-    "discover_experiment_designs": TaskDefinition(
-        name="discover_experiment_designs",
-        criteria=(
-            "只依据提供的证据判断设计是否真正具有干预时序；检查干预臂拆分、至少两个明确采样阶段、"
-            "伪时序排除、EMT 判定和 include/exclude/uncertain 的证据理由。不得使用外部知识补全事实。"
-        ),
-        evaluation_steps=(
-            "只使用 retrieval_context 中的证据，不用外部知识补全实验事实。",
-            "核对干预时序、干预臂、采样阶段和配对关系是否被候选输出正确表达。",
-            "检查伪时序、EMT relevance 与 status/status_reason 是否符合证据边界。",
-            "对证据未覆盖的结论降低评价，不因 JSON 结构完整而默认正确。",
-            "给出候选输出中最具体的语义错误或证据支持理由。",
-        ),
-    ),
-    "assign_gsms_to_designs": TaskDefinition(
-        name="assign_gsms_to_designs",
-        criteria=(
-            "只依据提供的证据判断每个 GSM 是否被正确分配到实验设计；检查完整覆盖、共享 Baseline、"
-            "多设计归属、未分配原因和设计准入边界，禁止凭空添加或遗漏 GSM。"
-        ),
-        evaluation_steps=(
-            "只使用 retrieval_context 中的证据，不使用外部知识推断 GSM 归属。",
-            "核对每个证据中的 GSM 是否被分配、未分配或按规则共享，且没有非法重复。",
-            "检查 design_key、unassigned reason 和设计准入边界是否得到证据支持。",
-            "把覆盖、重复和遗漏等确定性契约问题与语义问题分别考虑。",
-            "证据不足时降低评价，并说明具体缺少的归属依据。",
-        ),
-    ),
-    "extract_design_relationships": TaskDefinition(
-        name="extract_design_relationships",
-        criteria=(
-            "只依据提供的证据判断关系字段是否严格归属于当前 GSM 和当前实验设计；检查 Patient ID 的"
-            "广义实验单位语义、Therapeutic regimen recorded in the data source 与 Therapeutic regimen、"
-            "Cancer subtype recorded in the data source 与 Cancer subtype 的原始/规范表达，以及剂量、"
-            "Original response status、Response group 和 Response group category；禁止把组级信息无条件下推。"
-        ),
-        evaluation_steps=(
-            "只使用 retrieval_context 中的证据，不用外部知识补足关系字段。",
-            "逐条核对当前设计成员的 Patient ID、治疗、剂量、癌种和疗效字段来源。",
-            "检查 recorded 与规范字段是否区分，并拒绝没有逐样本依据的组级下推。",
-            "核对 records 是否与证据中的 GSM 一一对应且没有额外样本。",
-            "证据不支持时要求 unknown 及具体原因，而不是猜测具体值。",
-        ),
-    ),
-    "extract_gsm_facts": TaskDefinition(
-        name="extract_gsm_facts",
-        criteria=(
-            "只依据提供的当前 GSM 证据判断 GSM-only 事实；检查 Sampling time 是否规范表达但未执行单位换算"
-            "或日期计算、Sampling location 是否为最具体实际采样部位、Sampling cell 与 Cell sorting 是否区分、"
-            "Technology 是否为建库技术且未混入 Platform，以及细胞数、年龄、测序方法和 unknown 回填；"
-            "禁止借用其他样本或论文信息。"
-        ),
-        evaluation_steps=(
-            "只使用 retrieval_context 中当前 GSM 的证据，不使用其他 GSM、论文或外部知识。",
-            "核对九个事实字段是否来自当前 GSM，并区分采样细胞、最终入库细胞和分选信息。",
-            "检查 Sampling time、Sampling location 和 Technology 是否按项目定义表达且未越界换算。",
-            "未知字段必须写出非空的证据原因，不能通过猜测填充或删除样本。",
-            "指出最具体的字段错误、证据支撑或证据缺口。",
-        ),
-    ),
-}
+def build_task_definitions(language: str = "zh") -> Mapping[str, TaskDefinition]:
+    """从 prompts 模块按语言构建四类任务的评审定义。"""
+    if language not in {"zh", "en"}:
+        raise ValueError("language must be 'zh' or 'en'")
+    rubrics = JUDGE_RUBRICS_EN if language == "en" else JUDGE_RUBRICS
+    return {
+        name: TaskDefinition(
+            name=name,
+            criteria=rubric["criteria"],
+            evaluation_steps=tuple(rubric["evaluation_steps"]),
+        )
+        for name, rubric in rubrics.items()
+    }
+
+
+# Kept as the default Chinese view for callers that use the rubric directly.
+TASK_DEFINITIONS: Mapping[str, TaskDefinition] = build_task_definitions("zh")
 
 # Kept as a small compatibility view for callers that only need rubric text.
 JUDGE_TASKS: Mapping[str, str] = {
@@ -889,14 +845,17 @@ class DeepEvalEvaluator:
         chat_model: Any,
         model_name: str | None = None,
         task_definitions: Mapping[str, TaskDefinition] | None = None,
+        *,
+        language: str = "zh",
     ) -> None:
         self.model_name = model_name or _model_name(chat_model)
+        self.language = language
         self.llm = (
             chat_model
             if isinstance(chat_model, OpenAICompatibleDeepEvalLLM)
             else OpenAICompatibleDeepEvalLLM(chat_model, self.model_name)
         )
-        self.task_definitions = dict(task_definitions or TASK_DEFINITIONS)
+        self.task_definitions = dict(task_definitions or build_task_definitions(language))
         self.evaluation_params = [
             SingleTurnParams.INPUT,
             SingleTurnParams.ACTUAL_OUTPUT,
@@ -943,10 +902,11 @@ class DeepEvalEvaluator:
         if candidate_text is not None and evidence_text is not None and payload.task_name in self.task_definitions:
             definition = self.task_definitions[payload.task_name]
             test_case = LLMTestCase(
-                input=(
-                    f"评测任务：{definition.name}\n"
-                    f"评测标准：{definition.criteria}\n"
-                    f"实体：{payload.entity_id}"
+                input=judge_input_text(
+                    definition.name,
+                    definition.criteria,
+                    payload.entity_id,
+                    language=self.language,
                 ),
                 actual_output=candidate_text,
                 retrieval_context=[evidence_text],
@@ -1097,10 +1057,10 @@ class DeepEvalEvaluator:
 
 
 def build_deepeval_evaluator(
-    chat_model: Any, model_name: str | None = None
+    chat_model: Any, model_name: str | None = None, *, language: str = "zh"
 ) -> DeepEvalEvaluator:
     """Build a local evaluator around an existing ChatOpenAI-compatible runnable."""
-    return DeepEvalEvaluator(chat_model, model_name=model_name)
+    return DeepEvalEvaluator(chat_model, model_name=model_name, language=language)
 
 
 def evaluate_judge_input(
