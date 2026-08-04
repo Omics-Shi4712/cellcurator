@@ -1,0 +1,1 @@
+<p>以下为 35 列字段的完整字典：定义 + 当前提示词要点 + 信息源（来自仓库 <code>extraction/prompts.py</code> 与 <code>docs/sample_info_v2_field_spec.md</code>）。信息源三类：<b>GSE+GSM</b>（跨样本关系/设计任务）、<b>单 GSM</b>（样本事实任务）、<b>规则抽取</b>（确定性生成/直接复制）；固定空列不进入模型任务。</p>

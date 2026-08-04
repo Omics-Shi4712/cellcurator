@@ -64,15 +64,35 @@ FIELDS = [
     ("35", "EMT relevance", "当前设计是否明确研究、诱导、抑制或追踪 EMT/MET 转化。", "设计发现任务：不能仅由转移/侵袭/耐药/单独 TGF-β 或 MET 基因推断；无法判断写 unknown:具体原因"),
 ]
 
+# ---------- 3. 字段信息源映射（按序号） ----------
+# 三类：GSE+GSM（跨样本关系/设计任务）、单 GSM（样本事实任务）、规则抽取（确定性/固定）
+RELATION = "GSE+GSM（关系任务）"
+DESIGN = "GSE+GSM（设计任务）"
+FACT = "单 GSM"
+RULE = "规则抽取"
+EMPTY = "固定空列"
+SOURCES = {
+    "1": EMPTY, "2": RULE, "3": RULE, "4": RELATION, "5": RULE, "6": DESIGN,
+    "7": RELATION, "8": RELATION, "9": EMPTY, "10": RELATION, "11": RELATION,
+    "12": RELATION, "13": RELATION, "14": RELATION, "15": EMPTY, "16": RELATION,
+    "17": EMPTY, "18": RELATION, "19": FACT, "20": FACT, "21": FACT,
+    "22": FACT, "23": FACT, "24": FACT, "25": RELATION, "26": RELATION,
+    "27": RELATION, "28": RULE, "29": RULE, "30": FACT, "31": RULE,
+    "32": RULE, "33": FACT, "34": FACT, "35": DESIGN,
+}
+
 
 def esc(s: str) -> str:
     return html.escape(s, quote=False)
 
 
 def field_table_xml() -> str:
-    rows = ["<thead><tr><th>#</th><th>字段</th><th>定义</th><th>当前提示词（要点）</th></tr></thead>", "<tbody>"]
+    rows = ["<thead><tr><th>#</th><th>字段</th><th>定义</th><th>当前提示词（要点）</th><th>信息源</th></tr></thead>", "<tbody>"]
     for num, name, definition, prompt in FIELDS:
-        rows.append(f"<tr><td>{num}</td><td><b>{esc(name)}</b></td><td>{esc(definition)}</td><td>{esc(prompt)}</td></tr>")
+        rows.append(
+            f"<tr><td>{num}</td><td><b>{esc(name)}</b></td><td>{esc(definition)}</td>"
+            f"<td>{esc(prompt)}</td><td>{esc(SOURCES[num])}</td></tr>"
+        )
     rows.append("</tbody>")
     return "<table>" + "".join(rows) + "</table>"
 
@@ -84,7 +104,7 @@ def main() -> None:
     (out / "flowchart_business.xml").write_text(
         f'<whiteboard type="mermaid">\n{FLOWCHART}\n</whiteboard>', encoding="utf-8")
     (out / "field_dict.xml").write_text(
-        "<h2>字段清单与当前提示词</h2><p>以下为 35 列字段的完整字典：定义 + 当前提示词要点（来自仓库 <code>extraction/prompts.py</code> 与 <code>docs/sample_info_v2_field_spec.md</code>）。固定空列与确定性字段不进入模型任务。</p>"
+        "<h2>字段清单与当前提示词</h2><p>以下为 35 列字段的完整字典：定义 + 当前提示词要点 + 信息源（来自仓库 <code>extraction/prompts.py</code> 与 <code>docs/sample_info_v2_field_spec.md</code>）。信息源三类：<b>GSE+GSM</b>（跨样本关系/设计任务）、<b>单 GSM</b>（样本事实任务）、<b>规则抽取</b>（确定性生成/直接复制）；固定空列不进入模型任务。</p>"
         + field_table_xml(), encoding="utf-8")
     print("written:")
 
