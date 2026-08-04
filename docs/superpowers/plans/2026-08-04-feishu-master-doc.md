@@ -43,7 +43,7 @@ lark-cli sheets +csv-get --spreadsheet-token P5TZsUUNAhyCNGtFeeXc53Ponze --sheet
 
 - [ ] **Step 2: 人工核对 v1_raw.txt 表头与 11 行数据，整理为干净 CSV**
 
-v1_raw.txt 每行带 `[row=N]` 前缀，需去掉前缀、去掉转义引号，得到 `v1_table.csv`。核对：共 11 个样本行（GSM3239868/69/70、GSM4451499/1500/1501/1502、GSM4616298/99/300、GSM4716876/77/78/79），列数 25。
+v1_raw.txt 每行带 `[row=N]` 前缀，需去掉前缀、去掉转义引号，得到 `v1_table.csv`。核对：共 11 个样本行（GSM3239868/69/70、GSM4451499/1500/1501/1502、GSM4716876/77/78/79），列数 25。
 
 - [ ] **Step 3: 转录 v2 表为 CSV**
 
