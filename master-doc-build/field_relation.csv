@@ -1,0 +1,35 @@
+1,scCT-DB dataset ID
+2,Experiment design ID
+3,Sample ID
+4,Patient ID
+5,Source dataset
+6,Experiment design
+7,Therapeutic regimen recorded in the data source
+8,Therapeutic regimen
+9,Therapeutic regimen ID
+10,Additional information about the therapeutic regimen
+11,Drug type
+12,Administration dosage
+13,Cancer subtype recorded in the data source
+14,Cancer subtype
+15,DOID of cancer subtype
+16,Primary or Metastatic
+17,Pediatric oncology
+18,Additional information about the cancer
+19,Sampling time
+20,Sampling location
+21,Sampling location category
+22,Sampling cell
+23,Cell sorting
+24,Number of cells in the sample
+25,Original response status
+26,Response group
+27,Response group category
+28,Source
+29,Reference(Pubmed ID)
+30,Technology
+31,Platform
+32,Species
+33,Age
+34,Sequencing method
+35,EMT relevance
