@@ -554,13 +554,15 @@ def write_cell_audit_outputs(row_audits: Sequence[RowAudit], design_audits: Sequ
 
 
 def _verdict_mark(cell: AuditedCell | None) -> str:
-    """把单格 verdict 渲染成短标记：✅（pass）/ ⚠️[issue]（flag）/ ❓（缺失或评估失败）。"""
+    """把单格 verdict 渲染成不含 emoji 的质量标记，并保留 flag 原因和证据来源。"""
     if cell is None:
-        return "❓"
+        return "UNCERTAIN 评测结果缺失"
     if cell.verdict.verdict == "pass":
-        return "✅"
+        return "PASS"
     issue = cell.verdict.issue.value if cell.verdict.issue else "flag"
-    return f"⚠️[{issue}]"
+    reason = cell.verdict.reason or "未提供原因"
+    evidence_source = getattr(cell.verdict, "evidence_source", None) or "unknown"
+    return f"FLAG[{issue}] {reason}（证据来源：{evidence_source}）"
 
 
 def write_quality_table(rows: Sequence[dict[str, str]], row_audits: Sequence[RowAudit],
@@ -568,8 +570,8 @@ def write_quality_table(rows: Sequence[dict[str, str]], row_audits: Sequence[Row
                         language: str = "zh") -> Path:
     """把主表数据行与逐格质量行交错落盘成 md 与 csv，便于与数据呼应着看。返回 md 路径。
 
-    每个数据行正下方紧跟一行质量行：评估列显示 ✅/⚠️[issue]/❓，
-    非评估列留空，设计级 2 列（Experiment design / EMT relevance）显示所属设计的判定。
+    每个数据行正下方紧跟一行质量行：评估列显示 PASS、FLAG[issue] 原因及证据来源，
+    缺失或失败时显示 UNCERTAIN 及原因；Sample ID 显示 QUALITY，非评估列留空。
     """
     base = Path(output_dir) / CELL_AUDIT_SUBDIR
     base.mkdir(parents=True, exist_ok=True)
@@ -578,7 +580,9 @@ def write_quality_table(rows: Sequence[dict[str, str]], row_audits: Sequence[Row
 
     def cell_mark(audit: RowAudit | DesignAudit | None, column: str) -> str:
         if audit is None:
-            return "❓"
+            return "UNCERTAIN 评测结果缺失"
+        if audit.status == "uncertain" and audit.error:
+            return f"UNCERTAIN {audit.error}"
         cell = next((c for c in audit.cells if c.verdict.cell == column), None)
         return _verdict_mark(cell)
 
@@ -589,7 +593,7 @@ def write_quality_table(rows: Sequence[dict[str, str]], row_audits: Sequence[Row
         out: dict[str, str] = {}
         for column in SAMPLE_INFO_COLUMNS:
             if column == "Sample ID":
-                out[column] = "↓质量"
+                out[column] = "QUALITY"
             elif column in ROW_EVALUATED_COLUMNS:
                 out[column] = cell_mark(audit, column)
             elif column in DESIGN_LEVEL_COLUMNS:

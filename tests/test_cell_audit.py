@@ -531,7 +531,7 @@ def test_write_outputs_reports_design_flags_in_report_and_summary(tmp_path):
 
 
 def test_write_quality_table_interleaves_data_and_quality_rows(tmp_path):
-    """每个数据行正下方紧跟质量行，评估列显示 ✅/⚠️/❓，设计级列显示设计判定。"""
+    """每个数据行正下方紧跟质量行，并带有问题解释且不使用 emoji。"""
     rows = [_row(**{"Sample ID": "GSM1"}), _row(**{"Sample ID": "GSM2"})]
     row_audits = [
         RowAudit("GSE1", "GSE1_D1", "GSM1", "flag", [
@@ -550,11 +550,14 @@ def test_write_quality_table_interleaves_data_and_quality_rows(tmp_path):
     assert md_path == tmp_path / CELL_AUDIT_SUBDIR / "table_with_quality.md"
 
     md = md_path.read_text(encoding="utf-8")
-    assert "↓质量" in md
-    # 数据行值 + 三种质量标记（flag ⚠️、pass ✅、uncertain ❓）+ 设计级 ✅ 都出现。
+    assert "QUALITY" in md
+    # 数据行值 + 三种质量标记（flag、pass、uncertain）+ 设计级 pass 都出现。
     assert "Sampling time-value" in md
-    assert "⚠️[should_be_unknown]" in md
-    assert "✅" in md and "❓" in md
+    assert "FLAG[should_be_unknown] 未记录分选却写 No sorting（证据来源：gsm_facts）" in md
+    assert "PASS" in md
+    assert "UNCERTAIN 连接失败" in md
+    assert "↓质量" not in md
+    assert not any(symbol in md for symbol in ("✅", "⚠️", "❓"))
 
     csv_path = tmp_path / CELL_AUDIT_SUBDIR / "table_with_quality.csv"
     assert csv_path.is_file()
@@ -562,7 +565,7 @@ def test_write_quality_table_interleaves_data_and_quality_rows(tmp_path):
     # 表头 + 2 数据行 + 2 质量行，交错排列；Sample ID 是第 3 列。
     assert len(lines) == 1 + 2 * len(rows)
     assert lines[1].split(",")[2] == "GSM1"       # 数据行
-    assert lines[2].split(",")[2] == "↓质量"       # 紧邻的质量行
+    assert lines[2].split(",")[2] == "QUALITY"       # 紧邻的质量行
     assert lines[3].split(",")[2] == "GSM2"
 
 
