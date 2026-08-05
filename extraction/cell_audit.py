@@ -414,7 +414,7 @@ def _issue_breakdown(counts: Counter[str]) -> dict[str, int]:
 def write_cell_audit_outputs(row_audits: Sequence[RowAudit], design_audits: Sequence[DesignAudit],
                              output_dir: Path, *, model_name: str = "unknown",
                              language: str = "zh") -> Path:
-    """落盘每行/每设计 verdict、report.json 与 summary.md；返回 report.json 路径。"""
+    """落盘每行/每设计 verdict 与 report.json；返回 report.json 路径。"""
     base = Path(output_dir) / CELL_AUDIT_SUBDIR
     flagged_cells: list[dict[str, Any]] = []
     flagged_design_cells: list[dict[str, Any]] = []
@@ -517,39 +517,6 @@ def write_cell_audit_outputs(row_audits: Sequence[RowAudit], design_audits: Sequ
     report_path = base / "report.json"
     report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
 
-    lines = [
-        "# Cell audit summary", "",
-        f"- 模型：{model_name}",
-        f"- 总行数：{summary['total_rows']}",
-        f"- flag 行：{summary['flagged_rows']}",
-        f"- uncertain 行：{summary['uncertain_rows']}",
-        f"- flag 格：{summary['flag_cells']}",
-        f"- issue 分布：{', '.join(f'{k}: {v}' for k, v in _issue_breakdown(issue_counts).items()) or '无'}",
-        f"- 设计级 flag：{summary['designs_flagged']}", "",
-        "## 按 GSE", "",
-    ]
-    for gse, counts in sorted(per_gse.items()):
-        lines.append(f"- {gse}：{counts['rows']} 行，flag 格 {counts.get('flag_cells', 0)}")
-    lines.extend(["", "## 设计级 flag 格", ""])
-    if flagged_design_cells:
-        for item in flagged_design_cells:
-            lines.append(
-                f"- {item['source_dataset']}/{item['experiment_design_id']} "
-                f"{item['cell']}：{item['reason']}"
-            )
-    else:
-        lines.append("无")
-    lines.extend(["", "## 确定性兜底命中的 flag 格", ""])
-    deterministic_flags = [item for item in flagged_cells if item["deterministic"]]
-    if deterministic_flags:
-        for item in deterministic_flags:
-            lines.append(
-                f"- {item['source_dataset']}/{item['experiment_design_id']}/{item['sample_id']} "
-                f"{item['cell']}：{item['reason']}"
-            )
-    else:
-        lines.append("无")
-    (base / "summary.md").write_text("\n".join(lines), encoding="utf-8")
     return report_path
 
 
@@ -568,7 +535,7 @@ def _verdict_mark(cell: AuditedCell | None) -> str:
 def write_quality_table(rows: Sequence[dict[str, str]], row_audits: Sequence[RowAudit],
                         design_audits: Sequence[DesignAudit], output_dir: Path, *,
                         language: str = "zh") -> Path:
-    """把主表数据行与逐格质量行交错落盘成 md 与 csv，便于与数据呼应着看。返回 md 路径。
+    """把主表数据行与逐格质量行交错落盘成 CSV，返回 CSV 路径。
 
     每个数据行正下方紧跟一行质量行：评估列显示 PASS、FLAG[issue] 原因及证据来源，
     缺失或失败时显示 UNCERTAIN 及原因；Sample ID 显示 QUALITY，非评估列留空。
@@ -586,10 +553,6 @@ def write_quality_table(rows: Sequence[dict[str, str]], row_audits: Sequence[Row
             return f"UNCERTAIN {audit.error}"
         return _verdict_mark(cell)
 
-    def markdown_cell(value: str) -> str:
-        """转义质量行 Markdown 单元格，避免原因中的竖线/换行破坏表格。"""
-        return str(value).replace("|", "\\|").replace("\r\n", " ").replace("\n", " ").replace("\r", " ")
-
     def quality_row(row: dict[str, str]) -> dict[str, str]:
         gse, design_id, gsm = row["Source dataset"], row["Experiment design ID"], row["Sample ID"]
         audit = row_by_key.get((gse, design_id, gsm))
@@ -606,18 +569,6 @@ def write_quality_table(rows: Sequence[dict[str, str]], row_audits: Sequence[Row
                 out[column] = ""
         return out
 
-    md_lines = [
-        "# 主表逐格质量（数据行 + 质量行交错）", "",
-        "| " + " | ".join(SAMPLE_INFO_COLUMNS) + " |",
-        "|" + "---|" * len(SAMPLE_INFO_COLUMNS),
-    ]
-    for row in rows:
-        md_lines.append("| " + " | ".join(str(row.get(c, "")).replace("|", "\\|") for c in SAMPLE_INFO_COLUMNS) + " |")
-        q = quality_row(row)
-        md_lines.append("| " + " | ".join(markdown_cell(q[c]) for c in SAMPLE_INFO_COLUMNS) + " |")
-    md_path = base / "table_with_quality.md"
-    md_path.write_text("\n".join(md_lines), encoding="utf-8")
-
     csv_path = base / "table_with_quality.csv"
     with csv_path.open("w", newline="", encoding="utf-8-sig") as handle:
         writer = csv.DictWriter(handle, fieldnames=SAMPLE_INFO_COLUMNS)
@@ -625,11 +576,11 @@ def write_quality_table(rows: Sequence[dict[str, str]], row_audits: Sequence[Row
         for row in rows:
             writer.writerow({c: row.get(c, "") for c in SAMPLE_INFO_COLUMNS})
             writer.writerow(quality_row(row))
-    return md_path
+    return csv_path
 
 
-def write_narrow_quality_table(source_csv: Path, output_csv: Path, output_md: Path) -> None:
-    """从完整交错质量表裁切临时窄表，并同步生成 Markdown。
+def write_narrow_quality_table(source_csv: Path, output_csv: Path) -> None:
+    """从完整交错质量表裁切临时窄表。
 
     输入应为 ``table_with_quality.csv``：首行为完整主表表头，随后数据行与
     QUALITY 行交错排列。裁切仅选择 ``SAMPLE_INFO_NARROW_COLUMNS``，保持原行序，
@@ -644,9 +595,7 @@ def write_narrow_quality_table(source_csv: Path, output_csv: Path, output_md: Pa
         rows = list(reader)
 
     output_csv = Path(output_csv)
-    output_md = Path(output_md)
     output_csv.parent.mkdir(parents=True, exist_ok=True)
-    output_md.parent.mkdir(parents=True, exist_ok=True)
     narrow_rows = [{column: row.get(column, "") or "" for column in SAMPLE_INFO_NARROW_COLUMNS}
                    for row in rows]
 
@@ -655,18 +604,6 @@ def write_narrow_quality_table(source_csv: Path, output_csv: Path, output_md: Pa
         writer.writeheader()
         writer.writerows(narrow_rows)
 
-    def markdown_cell(value: str) -> str:
-        return (str(value).replace("|", "\\|")
-                .replace("\r\n", " ").replace("\n", " ").replace("\r", " "))
-
-    md_lines = [
-        "# 窄表逐格质量（数据行 + 质量行交错）", "",
-        "| " + " | ".join(SAMPLE_INFO_NARROW_COLUMNS) + " |",
-        "|" + "---|" * len(SAMPLE_INFO_NARROW_COLUMNS),
-    ]
-    for row in narrow_rows:
-        md_lines.append("| " + " | ".join(markdown_cell(row[column]) for column in SAMPLE_INFO_NARROW_COLUMNS) + " |")
-    output_md.write_text("\n".join(md_lines), encoding="utf-8")
 
 
 def read_table_rows(path: Path) -> list[dict[str, str]]:
@@ -715,6 +652,5 @@ def run_cell_audit(rows: Sequence[dict[str, str]], inputs: ExtractionInputs, llm
     write_narrow_quality_table(
         output_dir / CELL_AUDIT_SUBDIR / "table_with_quality.csv",
         output_dir / "sample_info_narrow_with_quality.csv",
-        output_dir / "sample_info_narrow_with_quality.md",
     )
     return report_path

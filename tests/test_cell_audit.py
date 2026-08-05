@@ -60,7 +60,6 @@ def test_write_narrow_quality_table_cuts_interleaved_table(tmp_path):
 
     source = tmp_path / "table_with_quality.csv"
     output = tmp_path / "sample_info_narrow.csv"
-    markdown = tmp_path / "sample_info_narrow.md"
     data = {column: f"{column}-value" for column in SAMPLE_INFO_COLUMNS}
     data["Sample ID"] = "GSM1"
     quality = {column: "" for column in SAMPLE_INFO_COLUMNS}
@@ -72,7 +71,7 @@ def test_write_narrow_quality_table_cuts_interleaved_table(tmp_path):
         writer.writerow(data)
         writer.writerow(quality)
 
-    write_narrow_quality_table(source, output, markdown)
+    write_narrow_quality_table(source, output)
 
     with output.open(newline="", encoding="utf-8-sig") as handle:
         rows = list(csv.reader(handle))
@@ -82,9 +81,7 @@ def test_write_narrow_quality_table_cuts_interleaved_table(tmp_path):
     assert rows[2][0] == "QUALITY"
     assert "FLAG[unsupported]" in rows[2][9]
     assert "gsm_facts" in rows[2][9]
-    content = markdown.read_text(encoding="utf-8")
-    assert "\\|" in content
-    assert "🙂" not in content
+    assert not list(tmp_path.glob("*.md"))
 
 
 from extraction.cell_audit import (
@@ -530,14 +527,11 @@ def test_write_outputs_layout_and_report(tmp_path):
     assert flagged["deterministic"] is False
     assert payload["uncertain_rows"][0]["reason"] == "缺少 verdict 的列：Age"
 
-    md = (base / "summary.md").read_text(encoding="utf-8")
-    assert "总行数：2" in md
-    assert "flag 格：1" in md
-    assert "GSE1" in md
+    assert not (base / "summary.md").exists()
 
 
-def test_write_outputs_reports_design_flags_in_report_and_summary(tmp_path):
-    """优化：设计级 flag 格进 report.json 的 flagged_design_cells，并列入 summary.md。"""
+def test_write_outputs_reports_design_flags_in_report(tmp_path):
+    """设计级 flag 格写入 report.json。"""
     design_audits = [
         DesignAudit("GSE1", "GSE1_D1", "flag", [
             _pass_cell("Experiment design", "design_level"),
@@ -560,9 +554,7 @@ def test_write_outputs_reports_design_flags_in_report_and_summary(tmp_path):
     assert payload["summary"]["by_issue"] == {}
     assert payload["summary"]["flag_cells"] == 0
 
-    md = (base / "summary.md").read_text(encoding="utf-8")
-    assert "## 设计级 flag 格" in md
-    assert "GSE1/GSE1_D1 EMT relevance" in md
+    assert not (base / "summary.md").exists()
 
 
 def test_write_quality_table_interleaves_data_and_quality_rows(tmp_path):
@@ -581,48 +573,20 @@ def test_write_quality_table_interleaves_data_and_quality_rows(tmp_path):
             _pass_cell("EMT relevance", "design_level"),
         ]),
     ]
-    md_path = write_quality_table(rows, row_audits, design_audits, tmp_path)
-    assert md_path == tmp_path / CELL_AUDIT_SUBDIR / "table_with_quality.md"
-
-    md = md_path.read_text(encoding="utf-8")
-    assert "QUALITY" in md
-    # 数据行值 + 三种质量标记（flag、pass、uncertain）+ 设计级 pass 都出现。
-    assert "Sampling time-value" in md
-    assert "FLAG[should_be_unknown] 未记录分选却写 No sorting（证据来源：gsm_facts）" in md
-    assert "PASS" in md
-    assert "UNCERTAIN 连接失败" in md
-    assert "↓质量" not in md
-    assert not any(symbol in md for symbol in ("✅", "⚠️", "❓"))
-
-    csv_path = tmp_path / CELL_AUDIT_SUBDIR / "table_with_quality.csv"
+    csv_path = write_quality_table(rows, row_audits, design_audits, tmp_path)
+    assert csv_path == tmp_path / CELL_AUDIT_SUBDIR / "table_with_quality.csv"
     assert csv_path.is_file()
-    lines = csv_path.read_text(encoding="utf-8-sig").strip().splitlines()
+    with csv_path.open(newline="", encoding="utf-8-sig") as handle:
+        output_rows = list(csv.DictReader(handle))
     # 表头 + 2 数据行 + 2 质量行，交错排列；Sample ID 是第 3 列。
-    assert len(lines) == 1 + 2 * len(rows)
-    assert lines[1].split(",")[2] == "GSM1"       # 数据行
-    assert lines[2].split(",")[2] == "QUALITY"       # 紧邻的质量行
-    assert lines[3].split(",")[2] == "GSM2"
-
-
-def test_write_quality_table_escapes_markdown_quality_reasons(tmp_path):
-    """质量原因中的竖线和换行不能破坏 Markdown 表格，CSV 保留原文。"""
-    reason = "证据含 A|B\n第二行"
-    rows = [_row(**{"Sample ID": "GSM1"})]
-    audits = [RowAudit("GSE1", "GSE1_D1", "GSM1", "flag", [
-        AuditedCell(CellVerdict(cell="Sampling time", verdict="flag",
-                                issue=CellIssue.UNSUPPORTED, evidence_source="gsm_facts",
-                                reason=reason)),
-    ])]
-    write_quality_table(rows, audits, [], tmp_path)
-    md = (tmp_path / CELL_AUDIT_SUBDIR / "table_with_quality.md").read_text(encoding="utf-8")
-    quality_line = md.splitlines()[5]
-    assert "A\\|B 第二行" in quality_line
-    assert "A|B\n第二行" not in quality_line
-    separators = sum(1 for index, char in enumerate(quality_line)
-                     if char == "|" and (index == 0 or quality_line[index - 1] != "\\"))
-    assert separators == len(SAMPLE_INFO_COLUMNS) + 1
-    csv_text = (tmp_path / CELL_AUDIT_SUBDIR / "table_with_quality.csv").read_text(encoding="utf-8-sig")
-    assert reason in csv_text
+    assert len(output_rows) == 2 * len(rows)
+    assert output_rows[0]["Sample ID"] == "GSM1"
+    assert output_rows[1]["Sample ID"] == "QUALITY"
+    assert output_rows[2]["Sample ID"] == "GSM2"
+    assert "FLAG[should_be_unknown] 未记录分选却写 No sorting（证据来源：gsm_facts）" == output_rows[1]["Sampling time"]
+    assert output_rows[1]["Patient ID"] == "PASS"
+    assert output_rows[3]["Sampling time"] == "UNCERTAIN 连接失败"
+    assert not (tmp_path / CELL_AUDIT_SUBDIR / "table_with_quality.md").exists()
 
 
 def test_write_quality_table_keeps_cell_verdict_when_audit_has_error(tmp_path):
@@ -630,10 +594,11 @@ def test_write_quality_table_keeps_cell_verdict_when_audit_has_error(tmp_path):
     audits = [RowAudit("GSE1", "GSE1_D1", "GSM1", "uncertain", [
         _flag_cell("Sampling time", "gsm_facts"),
     ], error="整体请求失败")]
-    write_quality_table(rows, audits, [], tmp_path)
-    md = (tmp_path / CELL_AUDIT_SUBDIR / "table_with_quality.md").read_text(encoding="utf-8")
-    assert "FLAG[should_be_unknown] 未记录分选却写 No sorting（证据来源：gsm_facts）" in md
-    assert "UNCERTAIN 整体请求失败" in md
+    csv_path = write_quality_table(rows, audits, [], tmp_path)
+    with csv_path.open(newline="", encoding="utf-8-sig") as handle:
+        quality = list(csv.DictReader(handle))[1]
+    assert quality["Sampling time"] == "FLAG[should_be_unknown] 未记录分选却写 No sorting（证据来源：gsm_facts）"
+    assert quality["Patient ID"] == "UNCERTAIN 整体请求失败"
 
 
 def test_write_outputs_marks_deterministic_flag_cells(tmp_path):
@@ -645,8 +610,7 @@ def test_write_outputs_marks_deterministic_flag_cells(tmp_path):
     write_cell_audit_outputs(row_audits, [], tmp_path, model_name="fake-model")
     payload = json.loads((tmp_path / CELL_AUDIT_SUBDIR / "report.json").read_text(encoding="utf-8"))
     assert payload["flagged_cells"][0]["deterministic"] is True
-    md = (tmp_path / CELL_AUDIT_SUBDIR / "summary.md").read_text(encoding="utf-8")
-    assert "确定性兜底" in md
+    assert not (tmp_path / CELL_AUDIT_SUBDIR / "summary.md").exists()
 
 
 def test_write_outputs_handles_flag_with_null_issue(tmp_path):
@@ -659,11 +623,9 @@ def test_write_outputs_handles_flag_with_null_issue(tmp_path):
     report = write_cell_audit_outputs(row_audits, [], tmp_path, model_name="fake-model")
     base = tmp_path / CELL_AUDIT_SUBDIR
     payload = json.loads(report.read_text(encoding="utf-8"))
-    assert (base / "summary.md").is_file()
+    assert not (base / "summary.md").exists()
     assert payload["summary"]["by_issue"] == {"should_be_unknown": 1}
     assert any(item["issue"] is None for item in payload["flagged_cells"])
-    md = (base / "summary.md").read_text(encoding="utf-8")
-    assert "should_be_unknown: 1" in md
 
 
 @pytest.mark.parametrize("bad", ["", " ", ".", "..", "a/b", "a\\b", "a\x00b"])
@@ -730,6 +692,9 @@ def test_run_cell_audit_end_to_end(tmp_path):
     sampling_time_index = SAMPLE_INFO_NARROW_COLUMNS.index("Sampling time")
     assert "FLAG[should_be_unknown]" in quality[sampling_time_index]
     assert "gsm_facts" in quality[sampling_time_index]
+    assert not (tmp_path / "sample_info_narrow_with_quality.md").exists()
+    assert not (tmp_path / CELL_AUDIT_SUBDIR / "table_with_quality.md").exists()
+    assert not (tmp_path / CELL_AUDIT_SUBDIR / "summary.md").exists()
     assert len(llm.calls) == 2  # 1 行 + 1 设计
 
 
