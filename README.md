@@ -166,21 +166,21 @@ uv run python evaluate_sample_info.py \
 
 可选参数：`--language zh|en`（评审提示词语言，默认 `zh`）；`--paper-briefs path.json`（`{"<GSE>": [{"paper_id": ..., "brief": ...}]}`，为关系字段复核补充论文简报）。
 
-复核清单输出到 `output/.sample_info_work/v2/cell_audit/`：
+复核清单与质量表输出如下：
 
 ```text
-cell_audit/
-├── report.json                 # 复核清单主体：行级 + 设计级 flag 格与 uncertain 行
-├── summary.md                  # GSE 维度统计与确定性兜底 flag 清单
-├── table_with_quality.md       # 主表数据行 + 逐格质量行交错（md 版）
-├── table_with_quality.csv      # 同上交错表（CSV 版，Excel 可直接打开）
-├── rows/<GSE>/<设计ID>/<GSM>.json
-└── designs/<GSE>/<设计ID>.json
+output/
+├── sample_info_narrow_with_quality.csv       # 28 列窄表数据行 + 质量行交错
+└── .sample_info_work/v2/cell_audit/
+    ├── report.json                           # 行级、设计级 flag 格与 uncertain 行
+    ├── table_with_quality.csv                # 35 列主表数据行 + 质量行交错
+    ├── rows/<GSE>/<设计ID>/<GSM>.json
+    └── designs/<GSE>/<设计ID>.json
 ```
 
 cell audit 只读主表与缓存，不写正式 `sample_info.csv`、不改主表。每行 22 个模型抽取列逐格判定；某格证据缺失或 LLM 失败时整行标记 `uncertain` 待人工看，绝不静默当作通过。行级审计并发受 `LLM_MAX_CONCURRENCY` 控制，网关抖动时建议调低（如 4）。
 
-`table_with_quality.md`/`.csv` 把每个数据行与其逐格质量行交错排列，按列对齐呼应着看：评估列显示 `✅`（pass）、`⚠️[issue]`（flag）或 `❓`（缺失或评估失败），非评估列留空，设计级 2 列显示所属设计的判定。
+两个质量 CSV 都把每个数据行与其 `QUALITY` 行交错排列，按列对齐查看。评估列使用 `PASS` 表示通过，`FLAG[issue] <原因>（证据来源：<source>）` 表示问题及依据，`UNCERTAIN <原因>` 表示评测缺失或失败；非评估列留空，设计级 2 列显示所属设计的判定。窄表质量 CSV 由完整 35 列质量表裁切得到。
 
 ## 4. 转换表达矩阵
 
