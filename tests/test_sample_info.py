@@ -187,7 +187,9 @@ def test_graph_writes_full_and_narrow_csv(tmp_path):
     with path.open(newline="", encoding="utf-8") as handle:
         full_rows = list(csv.DictReader(handle))
     with narrow_path.open(newline="", encoding="utf-8") as handle:
-        narrow_rows = list(csv.DictReader(handle))
+        narrow_reader = csv.DictReader(handle)
+        narrow_rows = list(narrow_reader)
+        assert narrow_reader.fieldnames == EXPECTED_SAMPLE_INFO_NARROW_COLUMNS
     assert len(full_rows) == len(narrow_rows) == 2
     assert narrow_rows == [
         {column: row[column] for column in EXPECTED_SAMPLE_INFO_NARROW_COLUMNS}
