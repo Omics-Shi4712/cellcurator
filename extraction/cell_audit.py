@@ -12,7 +12,7 @@ from typing import Any, Literal, Sequence
 
 from pydantic import BaseModel
 
-from extraction.models import SAMPLE_INFO_COLUMNS
+from extraction.models import SAMPLE_INFO_COLUMNS, SAMPLE_INFO_NARROW_COLUMNS
 
 from .deepeval_judge import _unknown_without_reason
 from .inputs import ExtractionInputs
@@ -626,6 +626,47 @@ def write_quality_table(rows: Sequence[dict[str, str]], row_audits: Sequence[Row
             writer.writerow({c: row.get(c, "") for c in SAMPLE_INFO_COLUMNS})
             writer.writerow(quality_row(row))
     return md_path
+
+
+def write_narrow_quality_table(source_csv: Path, output_csv: Path, output_md: Path) -> None:
+    """从完整交错质量表裁切临时窄表，并同步生成 Markdown。
+
+    输入应为 ``table_with_quality.csv``：首行为完整主表表头，随后数据行与
+    QUALITY 行交错排列。裁切仅选择 ``SAMPLE_INFO_NARROW_COLUMNS``，保持原行序，
+    因而评测说明（包括 flag 原因与证据来源）会原样保留。
+    """
+    with Path(source_csv).open(newline="", encoding="utf-8-sig") as handle:
+        reader = csv.DictReader(handle)
+        fieldnames = reader.fieldnames or []
+        missing = [column for column in SAMPLE_INFO_NARROW_COLUMNS if column not in fieldnames]
+        if missing:
+            raise ValueError(f"完整质量表缺少窄表字段：{', '.join(missing)}")
+        rows = list(reader)
+
+    output_csv = Path(output_csv)
+    output_md = Path(output_md)
+    output_csv.parent.mkdir(parents=True, exist_ok=True)
+    output_md.parent.mkdir(parents=True, exist_ok=True)
+    narrow_rows = [{column: row.get(column, "") or "" for column in SAMPLE_INFO_NARROW_COLUMNS}
+                   for row in rows]
+
+    with output_csv.open("w", newline="", encoding="utf-8-sig") as handle:
+        writer = csv.DictWriter(handle, fieldnames=SAMPLE_INFO_NARROW_COLUMNS)
+        writer.writeheader()
+        writer.writerows(narrow_rows)
+
+    def markdown_cell(value: str) -> str:
+        return (str(value).replace("|", "\\|")
+                .replace("\r\n", " ").replace("\n", " ").replace("\r", " "))
+
+    md_lines = [
+        "# 窄表逐格质量（数据行 + 质量行交错）", "",
+        "| " + " | ".join(SAMPLE_INFO_NARROW_COLUMNS) + " |",
+        "|" + "---|" * len(SAMPLE_INFO_NARROW_COLUMNS),
+    ]
+    for row in narrow_rows:
+        md_lines.append("| " + " | ".join(markdown_cell(row[column]) for column in SAMPLE_INFO_NARROW_COLUMNS) + " |")
+    output_md.write_text("\n".join(md_lines), encoding="utf-8")
 
 
 def read_table_rows(path: Path) -> list[dict[str, str]]:
