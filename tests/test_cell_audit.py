@@ -569,6 +569,38 @@ def test_write_quality_table_interleaves_data_and_quality_rows(tmp_path):
     assert lines[3].split(",")[2] == "GSM2"
 
 
+def test_write_quality_table_escapes_markdown_quality_reasons(tmp_path):
+    """质量原因中的竖线和换行不能破坏 Markdown 表格，CSV 保留原文。"""
+    reason = "证据含 A|B\n第二行"
+    rows = [_row(**{"Sample ID": "GSM1"})]
+    audits = [RowAudit("GSE1", "GSE1_D1", "GSM1", "flag", [
+        AuditedCell(CellVerdict(cell="Sampling time", verdict="flag",
+                                issue=CellIssue.UNSUPPORTED, evidence_source="gsm_facts",
+                                reason=reason)),
+    ])]
+    write_quality_table(rows, audits, [], tmp_path)
+    md = (tmp_path / CELL_AUDIT_SUBDIR / "table_with_quality.md").read_text(encoding="utf-8")
+    quality_line = md.splitlines()[5]
+    assert "A\\|B 第二行" in quality_line
+    assert "A|B\n第二行" not in quality_line
+    separators = sum(1 for index, char in enumerate(quality_line)
+                     if char == "|" and (index == 0 or quality_line[index - 1] != "\\"))
+    assert separators == len(SAMPLE_INFO_COLUMNS) + 1
+    csv_text = (tmp_path / CELL_AUDIT_SUBDIR / "table_with_quality.csv").read_text(encoding="utf-8-sig")
+    assert reason in csv_text
+
+
+def test_write_quality_table_keeps_cell_verdict_when_audit_has_error(tmp_path):
+    rows = [_row(**{"Sample ID": "GSM1"})]
+    audits = [RowAudit("GSE1", "GSE1_D1", "GSM1", "uncertain", [
+        _flag_cell("Sampling time", "gsm_facts"),
+    ], error="整体请求失败")]
+    write_quality_table(rows, audits, [], tmp_path)
+    md = (tmp_path / CELL_AUDIT_SUBDIR / "table_with_quality.md").read_text(encoding="utf-8")
+    assert "FLAG[should_be_unknown] 未记录分选却写 No sorting（证据来源：gsm_facts）" in md
+    assert "UNCERTAIN 整体请求失败" in md
+
+
 def test_write_outputs_marks_deterministic_flag_cells(tmp_path):
     row_audits = [RowAudit("GSE1", "GSE1_D1", "GSM1", "flag",
                            [_flag_cell("Sampling time", "gsm_facts")])]

@@ -581,10 +581,14 @@ def write_quality_table(rows: Sequence[dict[str, str]], row_audits: Sequence[Row
     def cell_mark(audit: RowAudit | DesignAudit | None, column: str) -> str:
         if audit is None:
             return "UNCERTAIN 评测结果缺失"
-        if audit.status == "uncertain" and audit.error:
-            return f"UNCERTAIN {audit.error}"
         cell = next((c for c in audit.cells if c.verdict.cell == column), None)
+        if cell is None and audit.status == "uncertain" and audit.error:
+            return f"UNCERTAIN {audit.error}"
         return _verdict_mark(cell)
+
+    def markdown_cell(value: str) -> str:
+        """转义质量行 Markdown 单元格，避免原因中的竖线/换行破坏表格。"""
+        return str(value).replace("|", "\\|").replace("\r\n", " ").replace("\n", " ").replace("\r", " ")
 
     def quality_row(row: dict[str, str]) -> dict[str, str]:
         gse, design_id, gsm = row["Source dataset"], row["Experiment design ID"], row["Sample ID"]
@@ -610,7 +614,7 @@ def write_quality_table(rows: Sequence[dict[str, str]], row_audits: Sequence[Row
     for row in rows:
         md_lines.append("| " + " | ".join(str(row.get(c, "")).replace("|", "\\|") for c in SAMPLE_INFO_COLUMNS) + " |")
         q = quality_row(row)
-        md_lines.append("| " + " | ".join(q[c] for c in SAMPLE_INFO_COLUMNS) + " |")
+        md_lines.append("| " + " | ".join(markdown_cell(q[c]) for c in SAMPLE_INFO_COLUMNS) + " |")
     md_path = base / "table_with_quality.md"
     md_path.write_text("\n".join(md_lines), encoding="utf-8")
 
