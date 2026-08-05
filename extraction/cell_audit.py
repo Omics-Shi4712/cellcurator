@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import csv
 import json
+from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, Literal, Sequence
@@ -484,3 +487,47 @@ def write_cell_audit_outputs(row_audits: Sequence[RowAudit], design_audits: Sequ
         lines.append("无")
     (base / "summary.md").write_text("\n".join(lines), encoding="utf-8")
     return report_path
+
+
+def read_table_rows(path: Path) -> list[dict[str, str]]:
+    """读主表 CSV 为行字典；字符串统一去空格。"""
+    with path.open(newline="", encoding="utf-8-sig") as handle:
+        reader = csv.DictReader(handle)
+        if not reader.fieldnames or "Source dataset" not in reader.fieldnames:
+            raise ValueError(f"主表缺少 Source dataset 列：{path}")
+        return [{key: str(value).strip() for key, value in row.items()} for row in reader]
+
+
+def _group_designs(rows: Sequence[dict[str, str]]) -> "OrderedDict[tuple[str, str], list[dict[str, str]]]":
+    groups: OrderedDict[tuple[str, str], list[dict[str, str]]] = OrderedDict()
+    for row in rows:
+        groups.setdefault((row["Source dataset"], row["Experiment design ID"]), []).append(row)
+    return groups
+
+
+def run_cell_audit(rows: Sequence[dict[str, str]], inputs: ExtractionInputs, llm: CellAuditLLM, *,
+                   output_dir: Path, model_name: str | None = None, max_concurrency: int = 1,
+                   language: str = "zh",
+                   paper_briefs: dict[str, Sequence[dict[str, str]]] | None = None) -> Path:
+    """对主表全部行 + 全部 include 设计执行逐格复核并落盘，返回 report.json 路径。"""
+    if max_concurrency < 1:
+        raise ValueError("max_concurrency must be at least 1")
+    design_audits = [
+        run_design_audit(gse, design_id, group, inputs, llm, language=language)
+        for (gse, design_id), group in _group_designs(rows).items()
+    ]
+
+    def execute(row: dict[str, str]) -> RowAudit:
+        briefs = paper_briefs.get(row["Source dataset"]) if isinstance(paper_briefs, dict) else None
+        return run_row_audit(row, inputs, llm, language=language, paper_briefs=briefs)
+
+    if max_concurrency == 1 or len(rows) <= 1:
+        row_audits = [execute(row) for row in rows]
+    else:
+        with ThreadPoolExecutor(max_workers=max_concurrency) as pool:
+            row_audits = list(pool.map(execute, rows))
+    return write_cell_audit_outputs(
+        row_audits, design_audits, output_dir,
+        model_name=model_name or getattr(llm, "model_name", None) or "unknown",
+        language=language,
+    )

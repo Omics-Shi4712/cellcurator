@@ -435,3 +435,52 @@ def test_safe_component_accepts_normal_ids():
     assert _safe_component("GSE1") == "GSE1"
     assert _safe_component("GSE1_D_abcd1234") == "GSE1_D_abcd1234"
     assert _safe_component("GSM123") == "GSM123"
+
+
+import csv
+
+from extraction.cell_audit import read_table_rows, run_cell_audit
+
+
+def _csv_path(tmp_path, rows):
+    path = tmp_path / "sample_info.csv"
+    fieldnames = ["Source dataset", "Experiment design ID", "Sample ID", *ROW_EVALUATED_COLUMNS]
+    with path.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fieldnames)
+        writer.writeheader()
+        for row in rows:
+            writer.writerow({k: row.get(k, "") for k in fieldnames})
+    return path
+
+
+def test_read_table_rows_strips_and_requires_source_dataset(tmp_path):
+    path = _csv_path(tmp_path, [_row(**{"Sample ID": "GSM1"})])
+    rows = read_table_rows(path)
+    assert rows[0]["Sample ID"] == "GSM1"
+    assert rows[0]["Sampling time"] == "Sampling time-value"
+
+    bad = tmp_path / "bad.csv"
+    bad.write_text("a,b\n1,2\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="Source dataset"):
+        read_table_rows(bad)
+
+
+def test_run_cell_audit_end_to_end(tmp_path):
+    inputs = _inputs(gsm_ids=("GSM1",))
+    rows = [_row()]
+    cells = [[_design_pass(c) for c in DESIGN_LEVEL_COLUMNS],
+             [_pass_verdict(c) for c in ROW_EVALUATED_COLUMNS]]
+    llm = FakeAuditLLM(cells=cells)
+    report = run_cell_audit(rows, inputs, llm, output_dir=tmp_path, model_name="fake-model",
+                            max_concurrency=1)
+    assert report.is_file()
+    assert (tmp_path / CELL_AUDIT_SUBDIR / "report.json").is_file()
+    assert (tmp_path / CELL_AUDIT_SUBDIR / "designs" / "GSE1" / "GSE1_D1.json").is_file()
+    assert (tmp_path / CELL_AUDIT_SUBDIR / "rows" / "GSE1" / "GSE1_D1" / "GSM1.json").is_file()
+    assert not (tmp_path / "sample_info.csv").exists()  # audit 不写正式 CSV
+    assert len(llm.calls) == 2  # 1 行 + 1 设计
+
+
+def test_run_cell_audit_requires_positive_concurrency(tmp_path):
+    with pytest.raises(ValueError, match="max_concurrency"):
+        run_cell_audit([], _inputs(), FakeAuditLLM(), output_dir=tmp_path, max_concurrency=0)
