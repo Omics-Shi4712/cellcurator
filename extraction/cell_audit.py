@@ -5,13 +5,15 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Any, Literal
+from typing import Any, Literal, Sequence
 
 from pydantic import BaseModel
 
 from extraction.models import SAMPLE_INFO_COLUMNS
 
 from .deepeval_judge import _unknown_without_reason
+from .inputs import ExtractionInputs
+from .pipeline import DESIGN_FIELDS, FACT_FIELDS, card, gse_context
 
 # 关系块共 14 列（含 Sample ID）；Sample ID 是确定性列，不参与逐格复核，
 # 因此评估列是去掉 Sample ID 的 13 列。顺序与 SAMPLE_INFO_COLUMNS 一致。
@@ -103,3 +105,48 @@ def deterministic_cell_verdict(column: str, value: str) -> AuditedCell | None:
             reason="unknown 缺少非空原因，应写 unknown: <具体原因>",
         ), deterministic=True)
     return None
+
+
+def row_audit_context(row: dict[str, str], inputs: ExtractionInputs, *,
+                      paper_briefs: Sequence[dict[str, str]] | None = None) -> dict[str, Any]:
+    """构造行级逐格评审的完整证据切片与候选值（每格知道自己属于哪一片）。"""
+    gse = row["Source dataset"]
+    gsm = row["Sample ID"]
+    metadata = inputs.gsm_cache[gsm]
+    return {
+        "row_identity": {
+            "Source dataset": gse,
+            "Experiment design ID": row["Experiment design ID"],
+            "Sample ID": gsm,
+        },
+        "design_context": {
+            "gse_context": gse_context(gse, inputs.gse_cache[gse]),
+            "experiment_design": row.get("Experiment design", ""),
+            "status": "include",
+        },
+        "facts_evidence": card(gsm, metadata, FACT_FIELDS),
+        "relationship_evidence": {
+            "gsm_card": card(gsm, metadata, DESIGN_FIELDS),
+            "design_context": {"experiment_design": row.get("Experiment design", ""), "status": "include"},
+            "paper_briefs": [dict(item) for item in (paper_briefs or [])],
+        },
+        "candidate_values": {column: row.get(column, "") for column in ROW_EVALUATED_COLUMNS},
+    }
+
+
+def design_audit_context(gse: str, design_id: str, design_rows: Sequence[dict[str, str]],
+                         inputs: ExtractionInputs) -> dict[str, Any]:
+    """构造设计级 2 格评审的证据切片：设计上下文 + 成员 GSM 卡片。"""
+    first = design_rows[0]
+    members = sorted({item["Sample ID"] for item in design_rows})
+    return {
+        "design_identity": {"Source dataset": gse, "Experiment design ID": design_id},
+        "design_context": {
+            "gse_context": gse_context(gse, inputs.gse_cache[gse]),
+            "experiment_design": first.get("Experiment design", ""),
+            "emt_relevance": first.get("EMT relevance", ""),
+            "status": "include",
+        },
+        "member_gsms": [card(gsm, inputs.gsm_cache[gsm]) for gsm in members],
+        "candidate_values": {column: first.get(column, "") for column in DESIGN_LEVEL_COLUMNS},
+    }

@@ -101,3 +101,57 @@ def test_audited_cell_to_dict_adds_deterministic_flag():
         "cell": "Patient ID", "verdict": "flag", "issue": "should_be_unknown",
         "evidence_source": "design_relationship", "reason": "r", "deterministic": True,
     }
+
+
+from extraction.cell_audit import design_audit_context, row_audit_context
+from extraction.inputs import ExtractionInputs
+
+
+def _inputs(gse_ids=("GSE1",), gsm_ids=("GSM1",)) -> ExtractionInputs:
+    return ExtractionInputs(
+        gse_ids=gse_ids,
+        entry_gse_ids=gse_ids,
+        gse_cache={gse: {"title": "t", "summary": "s", "overall_design": "od", "sample_ids": list(gsm_ids)} for gse in gse_ids},
+        gsm_cache={gsm: {"title": "gsm", "characteristics": ["treated"], "extract_protocol": "standard", "organism": "Homo sapiens"} for gsm in gsm_ids},
+        official_gsms={gse: gsm_ids for gse in gse_ids},
+        entry_paths={gse: (gse,) for gse in gse_ids},
+    )
+
+
+def _row(**overrides: str) -> dict[str, str]:
+    row = {"Source dataset": "GSE1", "Experiment design ID": "GSE1_D1", "Sample ID": "GSM1",
+           "Experiment design": "Drug A 时序，干预前后配对", "EMT relevance": "No"}
+    row.update({col: f"{col}-value" for col in ROW_EVALUATED_COLUMNS})
+    row.update(overrides)
+    return row
+
+
+def test_row_audit_context_has_labeled_evidence_slices():
+    context = row_audit_context(_row(), _inputs(), paper_briefs=[{"paper_id": "1", "brief": "队列简报"}])
+    assert context["row_identity"] == {
+        "Source dataset": "GSE1", "Experiment design ID": "GSE1_D1", "Sample ID": "GSM1",
+    }
+    assert context["facts_evidence"]["gsm_id"] == "GSM1"
+    assert "extract_protocol" in context["facts_evidence"]
+    assert "extract_protocol" not in context["relationship_evidence"]["gsm_card"]
+    assert "organism" in context["relationship_evidence"]["gsm_card"]
+    assert context["relationship_evidence"]["design_context"]["status"] == "include"
+    assert context["relationship_evidence"]["paper_briefs"] == [{"paper_id": "1", "brief": "队列简报"}]
+    assert context["design_context"]["status"] == "include"
+    assert set(context["candidate_values"]) == set(ROW_EVALUATED_COLUMNS)
+    assert context["candidate_values"]["Sampling time"] == "Sampling time-value"
+
+
+def test_row_audit_context_omits_paper_briefs_when_absent():
+    context = row_audit_context(_row(), _inputs())
+    assert context["relationship_evidence"]["paper_briefs"] == []
+
+
+def test_design_audit_context_groups_member_gsms():
+    inputs = _inputs(gsm_ids=("GSM2", "GSM1"))
+    rows = [_row(**{"Sample ID": "GSM1"}), _row(**{"Sample ID": "GSM2"})]
+    context = design_audit_context("GSE1", "GSE1_D1", rows, inputs)
+    assert [c["gsm_id"] for c in context["member_gsms"]] == ["GSM1", "GSM2"]
+    assert context["design_context"]["experiment_design"] == "Drug A 时序，干预前后配对"
+    assert context["design_context"]["status"] == "include"
+    assert set(context["candidate_values"]) == set(DESIGN_LEVEL_COLUMNS)
