@@ -152,7 +152,10 @@ def test_design_audit_context_groups_member_gsms():
     rows = [_row(**{"Sample ID": "GSM1"}), _row(**{"Sample ID": "GSM2"})]
     context = design_audit_context("GSE1", "GSE1_D1", rows, inputs)
     assert [c["gsm_id"] for c in context["member_gsms"]] == ["GSM1", "GSM2"]
-    assert context["design_context"]["experiment_design"] == "Drug A 时序，干预前后配对"
+    # 候选文本只进 candidate_values，不进设计上下文（避免 judge 循环证据偏向 pass）。
+    assert "experiment_design" not in context["design_context"]
+    assert "emt_relevance" not in context["design_context"]
+    assert "gse_context" in context["design_context"]
     assert context["design_context"]["status"] == "include"
     assert set(context["candidate_values"]) == set(DESIGN_LEVEL_COLUMNS)
 
@@ -440,6 +443,35 @@ def test_write_outputs_layout_and_report(tmp_path):
     assert "总行数：2" in md
     assert "flag 格：1" in md
     assert "GSE1" in md
+
+
+def test_write_outputs_reports_design_flags_in_report_and_summary(tmp_path):
+    """优化：设计级 flag 格进 report.json 的 flagged_design_cells，并列入 summary.md。"""
+    design_audits = [
+        DesignAudit("GSE1", "GSE1_D1", "flag", [
+            _pass_cell("Experiment design", "design_level"),
+            _flag_cell("EMT relevance", "design_level"),
+        ]),
+    ]
+    write_cell_audit_outputs([], design_audits, tmp_path, model_name="fake-model")
+
+    base = tmp_path / CELL_AUDIT_SUBDIR
+    payload = json.loads((base / "report.json").read_text(encoding="utf-8"))
+    assert payload["summary"]["design_flag_cells"] == 1
+    assert payload["summary"]["design_by_issue"] == {"should_be_unknown": 1}
+    design_flag = payload["flagged_design_cells"][0]
+    assert design_flag["cell"] == "EMT relevance"
+    assert design_flag["issue"] == "should_be_unknown"
+    assert design_flag["evidence_path"] == f"{CELL_AUDIT_SUBDIR}/designs/GSE1/GSE1_D1.json"
+    assert "sample_id" not in design_flag
+    # 设计级 flag 不进行级 flagged_cells / by_issue。
+    assert payload["flagged_cells"] == []
+    assert payload["summary"]["by_issue"] == {}
+    assert payload["summary"]["flag_cells"] == 0
+
+    md = (base / "summary.md").read_text(encoding="utf-8")
+    assert "## 设计级 flag 格" in md
+    assert "GSE1/GSE1_D1 EMT relevance" in md
 
 
 def test_write_outputs_marks_deterministic_flag_cells(tmp_path):

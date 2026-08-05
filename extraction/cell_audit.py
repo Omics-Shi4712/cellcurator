@@ -142,12 +142,12 @@ def design_audit_context(gse: str, design_id: str, design_rows: Sequence[dict[st
     """构造设计级 2 格评审的证据切片：设计上下文 + 成员 GSM 卡片。"""
     first = design_rows[0]
     members = sorted({item["Sample ID"] for item in design_rows})
+    # 候选值（Experiment design / EMT relevance）只进 candidate_values，不混入设计上下文：
+    # 评审对象本身就是这些候选文本，若同时出现在证据里会让 judge 偏向 pass（循环证据）。
     return {
         "design_identity": {"Source dataset": gse, "Experiment design ID": design_id},
         "design_context": {
             "gse_context": gse_context(gse, inputs.gse_cache[gse]),
-            "experiment_design": first.get("Experiment design", ""),
-            "emt_relevance": first.get("EMT relevance", ""),
             "status": "include",
         },
         "member_gsms": [card(gsm, inputs.gsm_cache[gsm]) for gsm in members],
@@ -394,6 +394,7 @@ def write_cell_audit_outputs(row_audits: Sequence[RowAudit], design_audits: Sequ
     """落盘每行/每设计 verdict、report.json 与 summary.md；返回 report.json 路径。"""
     base = Path(output_dir) / CELL_AUDIT_SUBDIR
     flagged_cells: list[dict[str, Any]] = []
+    flagged_design_cells: list[dict[str, Any]] = []
     uncertain_rows: list[dict[str, Any]] = []
     per_gse: dict[str, Counter[str]] = {}
 
@@ -445,6 +446,7 @@ def write_cell_audit_outputs(row_audits: Sequence[RowAudit], design_audits: Sequ
         design_dir = _safe_component(audit.experiment_design_id)
         design_root = base / "designs" / gse_dir
         design_root.mkdir(parents=True, exist_ok=True)
+        design_evidence_path = f"{CELL_AUDIT_SUBDIR}/designs/{gse_dir}/{design_dir}.json"
         (design_root / f"{design_dir}.json").write_text(json.dumps({
             "source_dataset": audit.source_dataset,
             "experiment_design_id": audit.experiment_design_id,
@@ -453,8 +455,21 @@ def write_cell_audit_outputs(row_audits: Sequence[RowAudit], design_audits: Sequ
             "missing_cells": audit.missing_cells,
             "cells": [cell.to_dict() for cell in audit.cells],
         }, ensure_ascii=False, indent=2), encoding="utf-8")
+        for cell in audit.cells:
+            if cell.verdict.verdict == "flag":
+                flagged_design_cells.append({
+                    "source_dataset": audit.source_dataset,
+                    "experiment_design_id": audit.experiment_design_id,
+                    "cell": cell.verdict.cell,
+                    "issue": cell.verdict.issue.value if cell.verdict.issue else None,
+                    "evidence_source": cell.verdict.evidence_source,
+                    "reason": cell.verdict.reason,
+                    "deterministic": cell.deterministic,
+                    "evidence_path": design_evidence_path,
+                })
 
     issue_counts = Counter(item["issue"] for item in flagged_cells)
+    design_issue_counts = Counter(item["issue"] for item in flagged_design_cells)
     summary = {
         "total_rows": len(row_audits),
         "flagged_rows": sum(1 for a in row_audits if a.status == "flag"),
@@ -462,6 +477,8 @@ def write_cell_audit_outputs(row_audits: Sequence[RowAudit], design_audits: Sequ
         "flag_cells": len(flagged_cells),
         "designs_flagged": sum(1 for a in design_audits if a.status == "flag"),
         "designs_uncertain": sum(1 for a in design_audits if a.status == "uncertain"),
+        "design_flag_cells": len(flagged_design_cells),
+        "design_by_issue": _issue_breakdown(design_issue_counts),
         "by_issue": _issue_breakdown(issue_counts),
         "per_gse": {gse: dict(counts) for gse, counts in sorted(per_gse.items())},
     }
@@ -471,6 +488,7 @@ def write_cell_audit_outputs(row_audits: Sequence[RowAudit], design_audits: Sequ
         "language": language,
         "summary": summary,
         "flagged_cells": flagged_cells,
+        "flagged_design_cells": flagged_design_cells,
         "uncertain_rows": uncertain_rows,
     }
     report_path = base / "report.json"
@@ -489,6 +507,15 @@ def write_cell_audit_outputs(row_audits: Sequence[RowAudit], design_audits: Sequ
     ]
     for gse, counts in sorted(per_gse.items()):
         lines.append(f"- {gse}：{counts['rows']} 行，flag 格 {counts.get('flag_cells', 0)}")
+    lines.extend(["", "## 设计级 flag 格", ""])
+    if flagged_design_cells:
+        for item in flagged_design_cells:
+            lines.append(
+                f"- {item['source_dataset']}/{item['experiment_design_id']} "
+                f"{item['cell']}：{item['reason']}"
+            )
+    else:
+        lines.append("无")
     lines.extend(["", "## 确定性兜底命中的 flag 格", ""])
     deterministic_flags = [item for item in flagged_cells if item["deterministic"]]
     if deterministic_flags:
