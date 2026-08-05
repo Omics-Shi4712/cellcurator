@@ -530,6 +530,73 @@ def write_cell_audit_outputs(row_audits: Sequence[RowAudit], design_audits: Sequ
     return report_path
 
 
+def _verdict_mark(cell: AuditedCell | None) -> str:
+    """把单格 verdict 渲染成短标记：✅（pass）/ ⚠️[issue]（flag）/ ❓（缺失或评估失败）。"""
+    if cell is None:
+        return "❓"
+    if cell.verdict.verdict == "pass":
+        return "✅"
+    issue = cell.verdict.issue.value if cell.verdict.issue else "flag"
+    return f"⚠️[{issue}]"
+
+
+def write_quality_table(rows: Sequence[dict[str, str]], row_audits: Sequence[RowAudit],
+                        design_audits: Sequence[DesignAudit], output_dir: Path, *,
+                        language: str = "zh") -> Path:
+    """把主表数据行与逐格质量行交错落盘成 md 与 csv，便于与数据呼应着看。返回 md 路径。
+
+    每个数据行正下方紧跟一行质量行：评估列显示 ✅/⚠️[issue]/❓，
+    非评估列留空，设计级 2 列（Experiment design / EMT relevance）显示所属设计的判定。
+    """
+    base = Path(output_dir) / CELL_AUDIT_SUBDIR
+    base.mkdir(parents=True, exist_ok=True)
+    row_by_key = {(a.source_dataset, a.experiment_design_id, a.sample_id): a for a in row_audits}
+    design_by_key = {(a.source_dataset, a.experiment_design_id): a for a in design_audits}
+
+    def cell_mark(audit: RowAudit | DesignAudit | None, column: str) -> str:
+        if audit is None:
+            return "❓"
+        cell = next((c for c in audit.cells if c.verdict.cell == column), None)
+        return _verdict_mark(cell)
+
+    def quality_row(row: dict[str, str]) -> dict[str, str]:
+        gse, design_id, gsm = row["Source dataset"], row["Experiment design ID"], row["Sample ID"]
+        audit = row_by_key.get((gse, design_id, gsm))
+        design = design_by_key.get((gse, design_id))
+        out: dict[str, str] = {}
+        for column in SAMPLE_INFO_COLUMNS:
+            if column == "Sample ID":
+                out[column] = "↓质量"
+            elif column in ROW_EVALUATED_COLUMNS:
+                out[column] = cell_mark(audit, column)
+            elif column in DESIGN_LEVEL_COLUMNS:
+                out[column] = cell_mark(design, column)
+            else:
+                out[column] = ""
+        return out
+
+    md_lines = [
+        "# 主表逐格质量（数据行 + 质量行交错）", "",
+        "| " + " | ".join(SAMPLE_INFO_COLUMNS) + " |",
+        "|" + "---|" * len(SAMPLE_INFO_COLUMNS),
+    ]
+    for row in rows:
+        md_lines.append("| " + " | ".join(str(row.get(c, "")).replace("|", "\\|") for c in SAMPLE_INFO_COLUMNS) + " |")
+        q = quality_row(row)
+        md_lines.append("| " + " | ".join(q[c] for c in SAMPLE_INFO_COLUMNS) + " |")
+    md_path = base / "table_with_quality.md"
+    md_path.write_text("\n".join(md_lines), encoding="utf-8")
+
+    csv_path = base / "table_with_quality.csv"
+    with csv_path.open("w", newline="", encoding="utf-8-sig") as handle:
+        writer = csv.DictWriter(handle, fieldnames=SAMPLE_INFO_COLUMNS)
+        writer.writeheader()
+        for row in rows:
+            writer.writerow({c: row.get(c, "") for c in SAMPLE_INFO_COLUMNS})
+            writer.writerow(quality_row(row))
+    return md_path
+
+
 def read_table_rows(path: Path) -> list[dict[str, str]]:
     """读主表 CSV 为行字典；字符串统一去空格。"""
     with path.open(newline="", encoding="utf-8-sig") as handle:
@@ -567,8 +634,10 @@ def run_cell_audit(rows: Sequence[dict[str, str]], inputs: ExtractionInputs, llm
     else:
         with ThreadPoolExecutor(max_workers=max_concurrency) as pool:
             row_audits = list(pool.map(execute, rows))
-    return write_cell_audit_outputs(
+    report_path = write_cell_audit_outputs(
         row_audits, design_audits, output_dir,
         model_name=model_name or getattr(llm, "model_name", None) or "unknown",
         language=language,
     )
+    write_quality_table(rows, row_audits, design_audits, output_dir, language=language)
+    return report_path

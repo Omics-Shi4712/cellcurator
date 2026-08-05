@@ -385,6 +385,7 @@ from extraction.cell_audit import (
     RowAudit,
     DesignAudit,
     write_cell_audit_outputs,
+    write_quality_table,
     _safe_component,
 )
 
@@ -472,6 +473,42 @@ def test_write_outputs_reports_design_flags_in_report_and_summary(tmp_path):
     md = (base / "summary.md").read_text(encoding="utf-8")
     assert "## 设计级 flag 格" in md
     assert "GSE1/GSE1_D1 EMT relevance" in md
+
+
+def test_write_quality_table_interleaves_data_and_quality_rows(tmp_path):
+    """每个数据行正下方紧跟质量行，评估列显示 ✅/⚠️/❓，设计级列显示设计判定。"""
+    rows = [_row(**{"Sample ID": "GSM1"}), _row(**{"Sample ID": "GSM2"})]
+    row_audits = [
+        RowAudit("GSE1", "GSE1_D1", "GSM1", "flag", [
+            _pass_cell("Patient ID", "design_relationship"),
+            _flag_cell("Sampling time", "gsm_facts"),
+        ]),
+        RowAudit("GSE1", "GSE1_D1", "GSM2", "uncertain", [], error="连接失败"),
+    ]
+    design_audits = [
+        DesignAudit("GSE1", "GSE1_D1", "pass", [
+            _pass_cell("Experiment design", "design_level"),
+            _pass_cell("EMT relevance", "design_level"),
+        ]),
+    ]
+    md_path = write_quality_table(rows, row_audits, design_audits, tmp_path)
+    assert md_path == tmp_path / CELL_AUDIT_SUBDIR / "table_with_quality.md"
+
+    md = md_path.read_text(encoding="utf-8")
+    assert "↓质量" in md
+    # 数据行值 + 三种质量标记（flag ⚠️、pass ✅、uncertain ❓）+ 设计级 ✅ 都出现。
+    assert "Sampling time-value" in md
+    assert "⚠️[should_be_unknown]" in md
+    assert "✅" in md and "❓" in md
+
+    csv_path = tmp_path / CELL_AUDIT_SUBDIR / "table_with_quality.csv"
+    assert csv_path.is_file()
+    lines = csv_path.read_text(encoding="utf-8-sig").strip().splitlines()
+    # 表头 + 2 数据行 + 2 质量行，交错排列；Sample ID 是第 3 列。
+    assert len(lines) == 1 + 2 * len(rows)
+    assert lines[1].split(",")[2] == "GSM1"       # 数据行
+    assert lines[2].split(",")[2] == "↓质量"       # 紧邻的质量行
+    assert lines[3].split(",")[2] == "GSM2"
 
 
 def test_write_outputs_marks_deterministic_flag_cells(tmp_path):
