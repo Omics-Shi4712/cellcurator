@@ -147,6 +147,37 @@ uv run python evaluate_sample_info.py --project data_projects/<name> --e2e \
 
 回归用例、结果、摘要和 baseline 比较报告位于 `.sample_info_work/v2/regression_runs/` 与 `.sample_info_work/v2/baselines/`。没有人工标签时，报告表示相对漂移和风险，不代表准确率。
 
+### 主表逐格人工复核（cell audit）
+
+对已生成的 `sample_info.csv` 主表做逐格复核评估：把每个可疑单元格与背后的证据切片对照，产出人工复核清单。它只标记三类问题，不追求绝对准确，容忍误报——人反正还要看一遍：
+
+- `unsupported`（幻觉）：格子写了具体值，但证据切片里找不到支撑，或值与证据冲突。
+- `should_be_unknown`：证据不足或该 GSM 未记录，却写了具体值（应写 `unknown: <具体原因>`）。
+- `should_have_value`：证据明确支撑某值，却写了 `unknown: <具体原因>`。
+
+空串、裸 `unknown`（无原因）的格子由确定性规则直接标记，不经过 LLM。证据切片按边界分片：facts 格只对照当前 GSM 卡片，关系格对照 GSM 卡片 + 设计上下文 + 论文简报，设计级 2 格（`Experiment design`、`EMT relevance`）按设计评审、flag 汇总进报告。
+
+```bash
+uv run python evaluate_sample_info.py \
+  --audit-table data_projects/<name>/output/sample_info.csv \
+  --project data_projects/<name> \
+  --output-dir data_projects/<name>/output
+```
+
+可选参数：`--language zh|en`（评审提示词语言，默认 `zh`）；`--paper-briefs path.json`（`{"<GSE>": [{"paper_id": ..., "brief": ...}]}`，为关系字段复核补充论文简报）。
+
+复核清单输出到 `output/.sample_info_work/v2/cell_audit/`：
+
+```text
+cell_audit/
+├── report.json          # 复核清单主体：行级 + 设计级 flag 格与 uncertain 行
+├── summary.md           # GSE 维度统计与确定性兜底 flag 清单
+├── rows/<GSE>/<设计ID>/<GSM>.json
+└── designs/<GSE>/<设计ID>.json
+```
+
+cell audit 只读主表与缓存，不写正式 `sample_info.csv`、不改主表。每行 22 个模型抽取列逐格判定；某格证据缺失或 LLM 失败时整行标记 `uncertain` 待人工看，绝不静默当作通过。行级审计并发受 `LLM_MAX_CONCURRENCY` 控制，网关抖动时建议调低（如 4）。
+
 ## 4. 转换表达矩阵
 
 ```bash
@@ -175,7 +206,7 @@ query/                    GEO/PubMed 元数据查询
 conversion/               表达矩阵识别、加载与转换
 extraction/               v2 样本信息抽取流水线
 extract_sample_info.py    样本信息抽取入口
-evaluate_sample_info.py   单任务事后 Judge 入口
+evaluate_sample_info.py   Judge 与主表逐格复核（cell audit）入口
 docs/                     v2 设计与字段规范
 tests/                    自动化测试
 ```
