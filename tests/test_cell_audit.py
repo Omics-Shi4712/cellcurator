@@ -50,3 +50,54 @@ def test_cell_verdict_parses_spec_example():
     assert verdict.issue == CellIssue.UNSUPPORTED
     assert verdict.evidence_source == "gsm_facts"
     assert verdict.cell == "Sampling time"
+
+
+from extraction.cell_audit import (
+    AuditedCell,
+    deterministic_cell_verdict,
+)
+
+
+def test_deterministic_empty_value_is_flagged_as_should_be_unknown():
+    hit = deterministic_cell_verdict("Sampling time", "  ")
+    assert hit is not None
+    assert isinstance(hit, AuditedCell)
+    assert hit.verdict.verdict == "flag"
+    assert hit.verdict.issue == CellIssue.SHOULD_BE_UNKNOWN
+    assert hit.deterministic is True
+
+
+@pytest.mark.parametrize("bad", ["unknown", "未知", "unknown:", "未知：", "unknown -"])
+def test_deterministic_bare_unknown_is_flagged(bad):
+    hit = deterministic_cell_verdict("Cell sorting", bad)
+    assert hit is not None
+    assert hit.verdict.verdict == "flag"
+    assert hit.verdict.issue == CellIssue.SHOULD_BE_UNKNOWN
+
+
+@pytest.mark.parametrize(
+    "ok",
+    ["unknown: 当前GSM未说明分选", "No sorting; whole-cell suspension", "10x Genomics Chromium"],
+)
+def test_deterministic_ok_values_return_none(ok):
+    assert deterministic_cell_verdict("Technology", ok) is None
+
+
+def test_deterministic_facts_column_uses_gsm_facts_source():
+    assert deterministic_cell_verdict("Sampling time", "unknown").verdict.evidence_source == "gsm_facts"
+
+
+def test_deterministic_relationship_column_uses_design_relationship_source():
+    assert deterministic_cell_verdict("Patient ID", "").verdict.evidence_source == "design_relationship"
+
+
+def test_audited_cell_to_dict_adds_deterministic_flag():
+    cell = AuditedCell(
+        verdict=CellVerdict(cell="Patient ID", verdict="flag", issue=CellIssue.SHOULD_BE_UNKNOWN,
+                            evidence_source="design_relationship", reason="r"),
+        deterministic=True,
+    )
+    assert cell.to_dict() == {
+        "cell": "Patient ID", "verdict": "flag", "issue": "should_be_unknown",
+        "evidence_source": "design_relationship", "reason": "r", "deterministic": True,
+    }

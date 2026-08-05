@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, Literal
 
 from pydantic import BaseModel
 
 from extraction.models import SAMPLE_INFO_COLUMNS
+
+from .deepeval_judge import _unknown_without_reason
 
 # 关系块共 14 列（含 Sample ID）；Sample ID 是确定性列，不参与逐格复核，
 # 因此评估列是去掉 Sample ID 的 13 列。顺序与 SAMPLE_INFO_COLUMNS 一致。
@@ -62,3 +65,41 @@ class RowAuditCells(BaseModel):
 
 class DesignAuditCells(BaseModel):
     cells: list[CellVerdict]
+
+
+@dataclass(frozen=True)
+class AuditedCell:
+    verdict: CellVerdict
+    deterministic: bool = False
+
+    def to_dict(self) -> dict[str, Any]:
+        return {**self.verdict.model_dump(mode="json"), "deterministic": self.deterministic}
+
+
+def _evidence_source(column: str) -> Literal["gsm_facts", "design_relationship", "design_level"]:
+    if column in FACTS_COLUMNS:
+        return "gsm_facts"
+    if column in RELATIONSHIP_COLUMNS:
+        return "design_relationship"
+    return "design_level"
+
+
+def deterministic_cell_verdict(column: str, value: str) -> AuditedCell | None:
+    """对单格应用确定性兜底：空串或裸 unknown（无非空原因）→ 直接 flag；否则 None 交给 LLM。"""
+    if not value.strip():
+        return AuditedCell(CellVerdict(
+            cell=column,
+            verdict="flag",
+            issue=CellIssue.SHOULD_BE_UNKNOWN,
+            evidence_source=_evidence_source(column),
+            reason="单元格值为空串，证据不足时应写 unknown: <具体原因>",
+        ), deterministic=True)
+    if _unknown_without_reason(value):
+        return AuditedCell(CellVerdict(
+            cell=column,
+            verdict="flag",
+            issue=CellIssue.SHOULD_BE_UNKNOWN,
+            evidence_source=_evidence_source(column),
+            reason="unknown 缺少非空原因，应写 unknown: <具体原因>",
+        ), deterministic=True)
+    return None
