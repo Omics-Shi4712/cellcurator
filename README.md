@@ -170,13 +170,17 @@ uv run python evaluate_sample_info.py \
 
 ```text
 cell_audit/
-├── report.json          # 复核清单主体：行级 + 设计级 flag 格与 uncertain 行
-├── summary.md           # GSE 维度统计与确定性兜底 flag 清单
+├── report.json                 # 复核清单主体：行级 + 设计级 flag 格与 uncertain 行
+├── summary.md                  # GSE 维度统计与确定性兜底 flag 清单
+├── table_with_quality.md       # 主表数据行 + 逐格质量行交错（md 版）
+├── table_with_quality.csv      # 同上交错表（CSV 版，Excel 可直接打开）
 ├── rows/<GSE>/<设计ID>/<GSM>.json
 └── designs/<GSE>/<设计ID>.json
 ```
 
 cell audit 只读主表与缓存，不写正式 `sample_info.csv`、不改主表。每行 22 个模型抽取列逐格判定；某格证据缺失或 LLM 失败时整行标记 `uncertain` 待人工看，绝不静默当作通过。行级审计并发受 `LLM_MAX_CONCURRENCY` 控制，网关抖动时建议调低（如 4）。
+
+`table_with_quality.md`/`.csv` 把每个数据行与其逐格质量行交错排列，按列对齐呼应着看：评估列显示 `✅`（pass）、`⚠️[issue]`（flag）或 `❓`（缺失或评估失败），非评估列留空，设计级 2 列显示所属设计的判定。
 
 ## 4. 转换表达矩阵
 
