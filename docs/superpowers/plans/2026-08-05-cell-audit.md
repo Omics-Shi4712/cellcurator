@@ -1657,3 +1657,19 @@ Expected:
 - `OpenAICompatibleDeepEvalLLM` 满足 `CellAuditLLM` Protocol（`model_name` + `generate(prompt, schema)`）；Task 9 的 monkeypatch 以 `SimpleNamespace(model_name=...)` 替换。
 
 **4. 已就地修复的两处 spec 偏差**：逐格数量 23→22（Global Constraints 修订 1）、设计上下文还原方式（修订 2）。二者都已显式写进计划头部，供用户复核。
+
+---
+
+## 实现修订附录（2026-08-05，SDD 执行期间）
+
+实现过程中发现并修正的计划缺陷，逐条记录如下（原计划文本保持不动，以本附录为准）：
+
+1. **Task 1 — `ROW_EVALUATED_COLUMNS` 定义**：计划写 `RELATIONSHIP_COLUMNS + FACTS_COLUMNS`，但主表中关系列与 facts 列交错（`Original response status`/`Response group`/`Response group category` 位于 facts 块之后），concat 不满足计划自身的顺序测试 `positions == sorted`。实现改为按 `SAMPLE_INFO_COLUMNS` 过滤得到规范序 22 列（集合不变）。
+2. **Task 3 — 测试语法与断言**：`_row(Sample ID=...)` 含空格关键字参数是 Python 语法错误 → `_row(**{...})`；关系卡片用 `DESIGN_FIELDS`（无 `extract_protocol`），断言改为 `extract_protocol not in` + `organism in`。
+3. **Task 4 — 测试语法**：`_row(Sampling time=...)` 同上语法错误 → `_row(**{...})`。
+4. **Task 5 — 测试死导入与断言**：`from extraction.models import CellVerdict` 是永久 ImportError（models 无此符号）→ 删除；`test_row_audit_deterministic_hit_does_not_reach_llm` 中 `unknown` 被确定性兜底标 flag，状态断言 `pass`→`flag`。
+5. **Task 7 — `_safe_component` 消息**：空串/空白分支的 ValueError 消息缺 `"unsafe"`，与计划自身测试 `match="unsafe"` 矛盾 → 消息改为含 `"unsafe"`。
+6. **Task 8 — `FakeAuditLLM` 队列顺序**：计划测试代码队列为行级在前，但 `run_cell_audit` 先跑设计级，队列应为 `[design_pass×2, row_pass×22]`（design-first）。
+7. **Task 9 — parser 校验块**：`args.language and not args.audit_table` 因 `default="zh"` 恒真、使所有非 audit 调用非法 → 改 `args.language != "zh"`；计划替换块漏掉既有规则 `--e2e` 必须带 `--project` → 恢复。
+8. **Final review 修复（commit 27c00c3）**：`run_row_audit`/`run_design_audit` 的上下文构造移入 try/except（cache 缺失 KeyError → 该行/设计 `uncertain`，不再杀死整个 run）；`merged` 过滤到评估列后再算状态（LLM 幻觉额外列不再翻转行状态）；`by_issue`/summary 排序过滤 `None` issue 键（`flag`+`issue=None` 不再崩溃报告写出）。
+9. **验收结果**：全量测试 202 passed；真实数据 smoke run（paper_brief_accept，14 行/4 GSE，deepseek-v4-flash）产出 9 行逐格全覆盖 22 格 + 4 设计审计、27 个 flag 格（unsupported 24 / should_be_unknown 2 / should_have_value 1）、5 行因网关连接错误正确降级 `uncertain`；未写正式 CSV、源 CSV 未被修改。
