@@ -355,3 +355,132 @@ def run_design_audit(gse: str, design_id: str, design_rows: Sequence[dict[str, s
         status = "pass"
     ordered = [merged[c] for c in DESIGN_LEVEL_COLUMNS if c in merged]
     return DesignAudit(gse, design_id, status, ordered, error, missing)
+
+
+from collections import Counter
+from datetime import UTC, datetime
+from pathlib import Path
+
+
+def _safe_component(value: str) -> str:
+    """校验 cell_audit 路径组件，防止路径穿越。"""
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError("unsafe cell-audit path component: must be a non-empty string")
+    if value in {".", ".."} or "/" in value or "\\" in value or "\x00" in value:
+        raise ValueError(f"unsafe cell-audit path component: {value!r}")
+    return value
+
+
+def write_cell_audit_outputs(row_audits: Sequence[RowAudit], design_audits: Sequence[DesignAudit],
+                             output_dir: Path, *, model_name: str = "unknown",
+                             language: str = "zh") -> Path:
+    """落盘每行/每设计 verdict、report.json 与 summary.md；返回 report.json 路径。"""
+    base = Path(output_dir) / CELL_AUDIT_SUBDIR
+    flagged_cells: list[dict[str, Any]] = []
+    uncertain_rows: list[dict[str, Any]] = []
+    per_gse: dict[str, Counter[str]] = {}
+
+    def ensure_gse(gse: str) -> Counter[str]:
+        if gse not in per_gse:
+            per_gse[gse] = Counter()
+        return per_gse[gse]
+
+    for audit in row_audits:
+        ensure_gse(audit.source_dataset).update(rows=1)
+        gse_dir = _safe_component(audit.source_dataset)
+        design_dir = _safe_component(audit.experiment_design_id)
+        sample_file = f"{_safe_component(audit.sample_id)}.json"
+        row_dir = base / "rows" / gse_dir / design_dir
+        row_dir.mkdir(parents=True, exist_ok=True)
+        evidence_path = f"{CELL_AUDIT_SUBDIR}/rows/{gse_dir}/{design_dir}/{sample_file}"
+        (row_dir / sample_file).write_text(json.dumps({
+            "source_dataset": audit.source_dataset,
+            "experiment_design_id": audit.experiment_design_id,
+            "sample_id": audit.sample_id,
+            "status": audit.status,
+            "error": audit.error,
+            "missing_cells": audit.missing_cells,
+            "cells": [cell.to_dict() for cell in audit.cells],
+        }, ensure_ascii=False, indent=2), encoding="utf-8")
+        if audit.status == "uncertain":
+            uncertain_rows.append({
+                "source_dataset": audit.source_dataset,
+                "experiment_design_id": audit.experiment_design_id,
+                "sample_id": audit.sample_id,
+                "reason": audit.error or f"缺少 verdict 的列：{', '.join(audit.missing_cells)}",
+            })
+        for cell in audit.cells:
+            if cell.verdict.verdict == "flag":
+                ensure_gse(audit.source_dataset).update(flag_cells=1)
+                flagged_cells.append({
+                    "source_dataset": audit.source_dataset,
+                    "experiment_design_id": audit.experiment_design_id,
+                    "sample_id": audit.sample_id,
+                    "cell": cell.verdict.cell,
+                    "issue": cell.verdict.issue.value if cell.verdict.issue else None,
+                    "evidence_source": cell.verdict.evidence_source,
+                    "reason": cell.verdict.reason,
+                    "deterministic": cell.deterministic,
+                    "evidence_path": evidence_path,
+                })
+    for audit in design_audits:
+        gse_dir = _safe_component(audit.source_dataset)
+        design_dir = _safe_component(audit.experiment_design_id)
+        design_root = base / "designs" / gse_dir
+        design_root.mkdir(parents=True, exist_ok=True)
+        (design_root / f"{design_dir}.json").write_text(json.dumps({
+            "source_dataset": audit.source_dataset,
+            "experiment_design_id": audit.experiment_design_id,
+            "status": audit.status,
+            "error": audit.error,
+            "missing_cells": audit.missing_cells,
+            "cells": [cell.to_dict() for cell in audit.cells],
+        }, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    issue_counts = Counter(item["issue"] for item in flagged_cells)
+    summary = {
+        "total_rows": len(row_audits),
+        "flagged_rows": sum(1 for a in row_audits if a.status == "flag"),
+        "uncertain_rows": len(uncertain_rows),
+        "flag_cells": len(flagged_cells),
+        "designs_flagged": sum(1 for a in design_audits if a.status == "flag"),
+        "designs_uncertain": sum(1 for a in design_audits if a.status == "uncertain"),
+        "by_issue": dict(sorted(issue_counts.items())),
+        "per_gse": {gse: dict(counts) for gse, counts in sorted(per_gse.items())},
+    }
+    report = {
+        "generated_at": datetime.now(UTC).isoformat(),
+        "model": model_name,
+        "language": language,
+        "summary": summary,
+        "flagged_cells": flagged_cells,
+        "uncertain_rows": uncertain_rows,
+    }
+    report_path = base / "report.json"
+    report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    lines = [
+        "# Cell audit summary", "",
+        f"- 模型：{model_name}",
+        f"- 总行数：{summary['total_rows']}",
+        f"- flag 行：{summary['flagged_rows']}",
+        f"- uncertain 行：{summary['uncertain_rows']}",
+        f"- flag 格：{summary['flag_cells']}",
+        f"- issue 分布：{', '.join(f'{k}: {v}' for k, v in sorted(issue_counts.items())) or '无'}",
+        f"- 设计级 flag：{summary['designs_flagged']}", "",
+        "## 按 GSE", "",
+    ]
+    for gse, counts in sorted(per_gse.items()):
+        lines.append(f"- {gse}：{counts['rows']} 行，flag 格 {counts.get('flag_cells', 0)}")
+    lines.extend(["", "## 确定性兜底命中的 flag 格", ""])
+    deterministic_flags = [item for item in flagged_cells if item["deterministic"]]
+    if deterministic_flags:
+        for item in deterministic_flags:
+            lines.append(
+                f"- {item['source_dataset']}/{item['experiment_design_id']}/{item['sample_id']} "
+                f"{item['cell']}：{item['reason']}"
+            )
+    else:
+        lines.append("无")
+    (base / "summary.md").write_text("\n".join(lines), encoding="utf-8")
+    return report_path

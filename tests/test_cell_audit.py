@@ -340,3 +340,98 @@ def test_design_audit_llm_error_is_uncertain():
     audit = run_design_audit("GSE1", "GSE1_D1", [_row()], _inputs(), llm)
     assert audit.status == "uncertain"
     assert audit.error is not None
+
+
+import json
+
+from extraction.cell_audit import (
+    CELL_AUDIT_SUBDIR,
+    CellVerdict as CAV,
+    CellIssue,
+    AuditedCell,
+    RowAudit,
+    DesignAudit,
+    write_cell_audit_outputs,
+    _safe_component,
+)
+
+
+def _flag_cell(cell: str, source: str) -> AuditedCell:
+    return AuditedCell(CellVerdict(cell=cell, verdict="flag", issue=CellIssue.SHOULD_BE_UNKNOWN,
+                                   evidence_source=source, reason="未记录分选却写 No sorting"))
+
+
+def _pass_cell(cell: str, source: str) -> AuditedCell:
+    return AuditedCell(CellVerdict(cell=cell, verdict="pass", issue=None,
+                                   evidence_source=source, reason=""))
+
+
+def test_write_outputs_layout_and_report(tmp_path):
+    row_audits = [
+        RowAudit("GSE1", "GSE1_D1", "GSM1", "flag", [
+            _flag_cell("Cell sorting", "gsm_facts"),
+            _pass_cell("Sampling time", "gsm_facts"),
+        ]),
+        RowAudit("GSE1", "GSE1_D1", "GSM2", "uncertain", [_pass_cell("Patient ID", "design_relationship")],
+                 error=None, missing_cells=["Age"]),
+    ]
+    design_audits = [
+        DesignAudit("GSE1", "GSE1_D1", "pass", [
+            _pass_cell("Experiment design", "design_level"),
+            _pass_cell("EMT relevance", "design_level"),
+        ]),
+    ]
+    report = write_cell_audit_outputs(row_audits, design_audits, tmp_path, model_name="fake-model")
+
+    base = tmp_path / CELL_AUDIT_SUBDIR
+    assert report == base / "report.json"
+    assert (base / "rows" / "GSE1" / "GSE1_D1" / "GSM1.json").is_file()
+    assert (base / "rows" / "GSE1" / "GSE1_D1" / "GSM2.json").is_file()
+    assert (base / "designs" / "GSE1" / "GSE1_D1.json").is_file()
+
+    row_payload = json.loads((base / "rows" / "GSE1" / "GSE1_D1" / "GSM1.json").read_text(encoding="utf-8"))
+    assert row_payload["status"] == "flag"
+    assert row_payload["cells"][0]["cell"] == "Cell sorting"
+    assert row_payload["cells"][0]["deterministic"] is False
+
+    payload = json.loads(report.read_text(encoding="utf-8"))
+    assert payload["summary"]["total_rows"] == 2
+    assert payload["summary"]["flagged_rows"] == 1
+    assert payload["summary"]["uncertain_rows"] == 1
+    assert payload["summary"]["flag_cells"] == 1
+    assert payload["summary"]["by_issue"] == {"should_be_unknown": 1}
+    flagged = payload["flagged_cells"][0]
+    assert flagged["cell"] == "Cell sorting"
+    assert flagged["evidence_path"] == f"{CELL_AUDIT_SUBDIR}/rows/GSE1/GSE1_D1/GSM1.json"
+    assert flagged["deterministic"] is False
+    assert payload["uncertain_rows"][0]["reason"] == "缺少 verdict 的列：Age"
+
+    md = (base / "summary.md").read_text(encoding="utf-8")
+    assert "总行数：2" in md
+    assert "flag 格：1" in md
+    assert "GSE1" in md
+
+
+def test_write_outputs_marks_deterministic_flag_cells(tmp_path):
+    row_audits = [RowAudit("GSE1", "GSE1_D1", "GSM1", "flag",
+                           [_flag_cell("Sampling time", "gsm_facts")])]
+    row_audits[0].cells[0] = AuditedCell(CellVerdict(
+        cell="Sampling time", verdict="flag", issue=CellIssue.SHOULD_BE_UNKNOWN,
+        evidence_source="gsm_facts", reason="unknown 缺少非空原因"), deterministic=True)
+    write_cell_audit_outputs(row_audits, [], tmp_path, model_name="fake-model")
+    payload = json.loads((tmp_path / CELL_AUDIT_SUBDIR / "report.json").read_text(encoding="utf-8"))
+    assert payload["flagged_cells"][0]["deterministic"] is True
+    md = (tmp_path / CELL_AUDIT_SUBDIR / "summary.md").read_text(encoding="utf-8")
+    assert "确定性兜底" in md
+
+
+@pytest.mark.parametrize("bad", ["", " ", ".", "..", "a/b", "a\\b", "a\x00b"])
+def test_safe_component_rejects_unsafe_names(bad):
+    with pytest.raises(ValueError, match="unsafe"):
+        _safe_component(bad)
+
+
+def test_safe_component_accepts_normal_ids():
+    assert _safe_component("GSE1") == "GSE1"
+    assert _safe_component("GSE1_D_abcd1234") == "GSE1_D_abcd1234"
+    assert _safe_component("GSM123") == "GSM123"
