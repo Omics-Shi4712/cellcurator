@@ -155,3 +155,31 @@ def test_design_audit_context_groups_member_gsms():
     assert context["design_context"]["experiment_design"] == "Drug A 时序，干预前后配对"
     assert context["design_context"]["status"] == "include"
     assert set(context["candidate_values"]) == set(DESIGN_LEVEL_COLUMNS)
+
+
+from extraction.cell_audit import design_audit_prompt, row_audit_prompt
+
+
+def test_row_audit_prompt_labels_evidence_and_cells_to_judge():
+    context = row_audit_context(_row(**{"Sampling time": "Day 7"}), _inputs())
+    prompt = row_audit_prompt({**context, "cells_to_judge": ["Sampling time", "Patient ID"]}, language="zh")
+    assert "unsupported" in prompt and "should_be_unknown" in prompt and "should_have_value" in prompt
+    assert "facts 证据切片" in prompt and "关系证据切片" in prompt
+    assert "Sampling time" in prompt and "Patient ID" in prompt
+    assert "Day 7" in prompt  # 候选值带列名出现
+    assert '"cells":' in prompt
+
+
+def test_row_audit_prompt_en_uses_english_labels():
+    context = row_audit_context(_row(), _inputs())
+    prompt = row_audit_prompt({**context, "cells_to_judge": ["Sampling time"]}, language="en")
+    assert "Facts evidence slice" in prompt and "Relationship evidence slice" in prompt
+    assert "Cells to judge" in prompt
+
+
+def test_design_audit_prompt_mentions_member_gsms_and_emt():
+    inputs = _inputs(gsm_ids=("GSM1",))
+    context = design_audit_context("GSE1", "GSE1_D1", [_row()], inputs)
+    prompt = design_audit_prompt({**context, "cells_to_judge": ["Experiment design", "EMT relevance"]}, language="zh")
+    assert "成员 GSM 证据" in prompt
+    assert "EMT relevance" in prompt

@@ -150,3 +150,107 @@ def design_audit_context(gse: str, design_id: str, design_rows: Sequence[dict[st
         "member_gsms": [card(gsm, inputs.gsm_cache[gsm]) for gsm in members],
         "candidate_values": {column: first.get(column, "") for column in DESIGN_LEVEL_COLUMNS},
     }
+
+
+CELL_AUDIT_ROLE = "你是一个严格的 GEO 单细胞元数据逐格复核评审员。只依据提供的证据切片判断每个单元格，不使用外部知识。"
+CELL_AUDIT_ROLE_EN = (
+    "You are a strict cell-level reviewer for GEO single-cell metadata extraction. "
+    "Judge every cell only from the supplied evidence slices and never use outside knowledge."
+)
+
+_CELL_ISSUES = """三种问题判定（每格最多标一个主问题）：
+- unsupported（证据不支持/幻觉）：格子写了具体值，但对应证据切片里找不到支撑，或值与证据冲突。
+- should_be_unknown（应填 unknown）：证据不足或该 GSM 未记录，却写了具体值（而不是 unknown: <具体原因>）。
+- should_have_value（不应是 unknown）：证据明确支撑某个值，却写了 unknown: <具体原因>。"""
+
+_CELL_ISSUES_EN = """Three issue types (one primary issue per cell at most):
+- unsupported: the cell holds a concrete value with no support in its evidence slice, or the value conflicts with the evidence.
+- should_be_unknown: the evidence is insufficient or the GSM does not record the fact, yet a concrete value was written instead of `unknown: <specific reason>`.
+- should_have_value: the evidence clearly supports a value, yet the cell was written as `unknown: <specific reason>`."""
+
+_ROW_RULES = """判定原则：
+1. 只依据证据切片，不使用外部知识、不推测。证据不足时单元格应当 unknown: <具体原因>，不能靠猜填值。
+2. 一个单元格最多标记一个主问题；既找不到证据又写了具体值时归为 unsupported。
+3. 证据切片与列的对应关系：facts 证据切片只用于判断 facts 列（Sampling time ~ Sequencing method）；
+   关系证据切片只用于判断关系列（Patient ID ~ Response group category）。
+4. 只对待判定列给出判定；其余列已被确定性规则处理，不要返回。"""
+
+_ROW_RULES_EN = """Rules:
+1. Judge only from the evidence slices; never use outside knowledge or guess. When evidence is insufficient, the cell should be `unknown: <specific reason>`.
+2. Mark at most one primary issue per cell; when a cell has both no supporting evidence and a concrete value, use unsupported.
+3. Evidence-to-column mapping: the facts evidence slice is used only for facts columns (Sampling time ~ Sequencing method);
+   the relationship evidence slice is used only for relationship columns (Patient ID ~ Response group category).
+4. Return verdicts only for the cells to judge; other cells have already been handled by deterministic rules."""
+
+_DESIGN_RULES_ZH = """判定原则：
+1. 只依据提供的 gse_context、设计描述与成员 GSM 卡片，不使用外部知识、不推测。证据不足时单元格应当 unknown: <具体原因>。
+2. 一个单元格最多标记一个主问题；既找不到证据又写了具体值时归为 unsupported。
+3. Experiment design 应反映设计上下文中的时序、干预臂与配对方式；EMT relevance 只能由明确研究/诱导/抑制/追踪 EMT 的来源支撑，无法判断时应写 unknown。"""
+
+_DESIGN_RULES_EN = """Rules:
+1. Judge only from the supplied gse_context, design description, and member GSM cards; never use outside knowledge or guess. When evidence is insufficient, the cell should be `unknown: <specific reason>`.
+2. Mark at most one primary issue per cell; when a cell has both no supporting evidence and a concrete value, use unsupported.
+3. Experiment design must reflect the timeline, intervention arm, and pairing in the design context; EMT relevance requires an explicit source that studies/induces/inhibits/tracks EMT, and must be `unknown` when unsupported."""
+
+_OUTPUT_SCHEMA_ZH = '输出：{{"cells":[{{"cell":"<列名>","verdict":"pass"|"flag","issue":"unsupported"|"should_be_unknown"|"should_have_value"|null,"evidence_source":"gsm_facts"|"design_relationship"|"design_level","reason":"<原因>"}}]}}。verdict=pass 时 issue 为 null。必须覆盖待判定列，不多不少。'
+_OUTPUT_SCHEMA_EN = 'Output: {{"cells":[{{"cell":"<column>","verdict":"pass"|"flag","issue":"unsupported"|"should_be_unknown"|"should_have_value"|null,"evidence_source":"gsm_facts"|"design_relationship"|"design_level","reason":"<reason>"}}]}}. Set issue to null when verdict is pass. Cover exactly the cells to judge, no more and no fewer.'
+
+
+def _json(value: Any) -> str:
+    if isinstance(value, BaseModel):
+        value = value.model_dump(mode="json", by_alias=True)
+    return json.dumps(value, ensure_ascii=False, sort_keys=True)
+
+
+def row_audit_prompt(context: dict[str, Any], *, language: str = "zh") -> str:
+    judge = [c for c in context["cells_to_judge"]]
+    candidates = {c: context["candidate_values"][c] for c in judge}
+    if language == "en":
+        return f"""{CELL_AUDIT_ROLE_EN}
+Task: below is one row of the main table's candidate cells. For each cell in "Cells to judge", decide pass/flag against its evidence slice.
+{_CELL_ISSUES_EN}
+{_ROW_RULES_EN}
+Row identity: {_json(context['row_identity'])}
+Design context: {_json(context['design_context'])}
+Facts evidence slice: {_json(context['facts_evidence'])}
+Relationship evidence slice: {_json(context['relationship_evidence'])}
+Candidate values (each labeled with its column): {_json(candidates)}
+Cells to judge: {_json(judge)}
+{_OUTPUT_SCHEMA_EN}"""
+    return f"""{CELL_AUDIT_ROLE}
+任务：下面给出一行主表的候选单元格。请对待判定列中的每个列名，依据对应证据切片给出 pass/flag 判定。
+{_CELL_ISSUES}
+{_ROW_RULES}
+行身份：{_json(context['row_identity'])}
+设计上下文：{_json(context['design_context'])}
+facts 证据切片：{_json(context['facts_evidence'])}
+关系证据切片：{_json(context['relationship_evidence'])}
+候选值（每格标列名）：{_json(candidates)}
+待判定列：{_json(judge)}
+{_OUTPUT_SCHEMA_ZH}"""
+
+
+def design_audit_prompt(context: dict[str, Any], *, language: str = "zh") -> str:
+    judge = [c for c in context["cells_to_judge"]]
+    candidates = {c: context["candidate_values"][c] for c in judge}
+    if language == "en":
+        return f"""{CELL_AUDIT_ROLE_EN}
+Task: below is one include design's design-level cells. For each cell in "Cells to judge", decide pass/flag against the design context and member GSM evidence.
+{_CELL_ISSUES_EN}
+{_DESIGN_RULES_EN}
+Design identity: {_json(context['design_identity'])}
+Design context: {_json(context['design_context'])}
+Member GSM evidence: {_json(context['member_gsms'])}
+Candidate values (each labeled with its column): {_json(candidates)}
+Cells to judge: {_json(judge)}
+{_OUTPUT_SCHEMA_EN}"""
+    return f"""{CELL_AUDIT_ROLE}
+任务：下面给出一个 include 设计的设计级单元格。请对待判定列中的每个列名，依据设计上下文与成员 GSM 证据给出 pass/flag 判定。
+{_CELL_ISSUES}
+{_DESIGN_RULES_ZH}
+设计身份：{_json(context['design_identity'])}
+设计上下文：{_json(context['design_context'])}
+成员 GSM 证据：{_json(context['member_gsms'])}
+候选值（每格标列名）：{_json(candidates)}
+待判定列：{_json(judge)}
+{_OUTPUT_SCHEMA_ZH}"""
