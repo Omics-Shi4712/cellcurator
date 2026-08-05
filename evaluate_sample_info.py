@@ -5,8 +5,9 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from extraction.cell_audit import read_table_rows, run_cell_audit
 from extraction.config import load_config
-from extraction.deepeval_judge import build_deepeval_evaluator
+from extraction.deepeval_judge import OpenAICompatibleDeepEvalLLM, build_deepeval_evaluator
 from extraction.inputs import load_extraction_inputs, resolve_gse_ids
 from extraction.judge import run_judge, write_judge_result
 from extraction.llm import create_chat_model
@@ -25,17 +26,25 @@ def parse_args(argv=None) -> argparse.Namespace:
     parser.add_argument("--gse-ids", nargs="+")
     parser.add_argument("--save-baseline")
     parser.add_argument("--baseline")
+    parser.add_argument("--audit-table")
+    parser.add_argument("--paper-briefs")
+    parser.add_argument("--language", choices=("zh", "en"), default="zh")
     parser.add_argument("--output-dir", required=True)
     args = parser.parse_args(argv)
-    selected = sum(bool(x) for x in (args.input, args.batch, args.e2e))
-    invalid = bool(selected != 1 or (args.input and (args.batch or args.project or args.e2e)))
-    invalid |= bool(args.batch and (args.project or args.e2e))
-    invalid |= bool(args.save_baseline and args.baseline)
-    invalid |= bool(args.project and not args.e2e)
+    selected = sum(bool(x) for x in (args.input, args.batch, args.e2e, args.audit_table))
+    invalid = bool(selected != 1)
+    invalid |= bool(args.input and (args.batch or args.project or args.e2e or args.audit_table))
+    invalid |= bool(args.batch and (args.project or args.e2e or args.audit_table))
+    invalid |= bool(args.audit_table and not args.project)
+    invalid |= bool(args.audit_table and (args.gse_ids or args.save_baseline or args.baseline))
     invalid |= bool(args.e2e and not args.project)
+    # --language 默认 zh，仅当显式改为非默认语言时才要求配合 --audit-table。
+    invalid |= bool(args.language != "zh" and not args.audit_table)
+    invalid |= bool(args.save_baseline and args.baseline)
+    invalid |= bool(args.project and not (args.e2e or args.audit_table))
     invalid |= bool(args.gse_ids and not args.e2e)
-    # 单模式不支持基线标志；基线名必须安全，防止路径穿越。
-    invalid |= bool(args.input and (args.save_baseline or args.baseline))
+    # 单模式与审计模式不支持基线标志；基线名必须安全，防止路径穿越。
+    invalid |= bool((args.input or args.audit_table) and (args.save_baseline or args.baseline))
     for flag_value in (args.save_baseline, args.baseline):
         if flag_value is not None:
             try:
@@ -65,6 +74,30 @@ def _regression(args, cases, cfg, output_dir, run_mode):
     return 0
 
 
+def _audit_table(args, cfg) -> int:
+    table_path = Path(args.audit_table).expanduser().resolve()
+    rows = read_table_rows(table_path)
+    gse_ids = sorted({row["Source dataset"] for row in rows})
+    if not gse_ids:
+        raise ValueError(f"主表没有可审计的行：{table_path}")
+    project = Path(args.project).expanduser().resolve()
+    inputs = load_extraction_inputs(project / "cache", gse_ids)
+    model = create_chat_model(cfg.llm)
+    llm = OpenAICompatibleDeepEvalLLM(model, cfg.llm.model)
+    paper_briefs = None
+    if args.paper_briefs:
+        payload = json.loads(Path(args.paper_briefs).read_text(encoding="utf-8"))
+        paper_briefs = payload if isinstance(payload, dict) else None
+    output_dir = Path(args.output_dir).expanduser().resolve()
+    report_path = run_cell_audit(
+        rows, inputs, llm, output_dir=output_dir, model_name=cfg.llm.model,
+        max_concurrency=cfg.execution.max_concurrency, language=args.language,
+        paper_briefs=paper_briefs,
+    )
+    print(f"Saved cell audit checklist to {report_path}")
+    return 0
+
+
 def main(args: argparse.Namespace) -> int:
     output_dir = Path(args.output_dir).expanduser().resolve()
     if args.input:
@@ -79,6 +112,8 @@ def main(args: argparse.Namespace) -> int:
         print(f"Saved Judge result to {write_judge_result(result, output_dir)}")
         return 0
     cfg = load_config()
+    if args.audit_table:
+        return _audit_table(args, cfg)
     if args.batch:
         return _regression(args, load_regression_cases(Path(args.batch)), cfg, output_dir, "input")
     project = Path(args.project).expanduser().resolve()

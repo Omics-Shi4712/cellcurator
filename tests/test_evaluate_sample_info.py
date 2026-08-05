@@ -276,3 +276,68 @@ def test_single_cli_namespace_remains_compatible(tmp_path, monkeypatch):
     ) == 0
     assert (tmp_path / "out" / "execution_report.json").exists()
 
+
+def test_cli_parser_accepts_audit_table_with_project_and_language():
+    args = evaluate_sample_info.parse_args(
+        ["--audit-table", "table.csv", "--project", "data_projects/test",
+         "--language", "en", "--output-dir", "out"]
+    )
+    assert args.audit_table == "table.csv"
+    assert args.language == "en"
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["--audit-table", "table.csv", "--output-dir", "out"],  # 缺 --project
+        ["--audit-table", "t.csv", "--project", "p", "--gse-ids", "GSE1", "--output-dir", "out"],
+        ["--audit-table", "t.csv", "--project", "p", "--save-baseline", "b", "--output-dir", "out"],
+        ["--audit-table", "t.csv", "--project", "p", "--baseline", "b", "--output-dir", "out"],
+        ["--audit-table", "t.csv", "--project", "p", "--batch", "many.json", "--output-dir", "out"],
+        ["--audit-table", "t.csv", "--project", "p", "--e2e", "--output-dir", "out"],
+        ["--audit-table", "t.csv", "--project", "p", "--input", "one.json", "--output-dir", "out"],
+        ["--e2e", "--project", "p", "--language", "en", "--output-dir", "out"],  # language 仅 audit
+    ],
+)
+def test_cli_parser_rejects_invalid_audit_table_combinations(argv):
+    with pytest.raises(SystemExit):
+        evaluate_sample_info.parse_args(argv)
+
+
+def test_audit_table_cli_dispatches_and_prints_report(tmp_path, monkeypatch, capsys):
+    table = tmp_path / "sample_info.csv"
+    table.write_text(
+        "Source dataset,Experiment design ID,Sample ID,Sampling time\nGSE1,GSE1_D1,GSM1,Day 7\n",
+        encoding="utf-8",
+    )
+    report_path = tmp_path / ".sample_info_work" / "v2" / "cell_audit" / "report.json"
+    calls = {}
+
+    monkeypatch.setattr(evaluate_sample_info, "load_config", _fake_config)
+    monkeypatch.setattr(evaluate_sample_info, "create_chat_model", lambda settings: object())
+    monkeypatch.setattr(
+        evaluate_sample_info, "OpenAICompatibleDeepEvalLLM",
+        lambda model, model_name: SimpleNamespace(model_name=model_name),
+    )
+    monkeypatch.setattr(evaluate_sample_info, "load_extraction_inputs", lambda cache, ids: ids)
+    monkeypatch.setattr(
+        evaluate_sample_info,
+        "run_cell_audit",
+        lambda rows, inputs, llm, *, output_dir, model_name, max_concurrency, language, paper_briefs: calls.update(
+            rows=rows, inputs=inputs, llm=llm, output_dir=output_dir, model_name=model_name,
+            max_concurrency=max_concurrency, language=language, paper_briefs=paper_briefs,
+        ) or report_path,
+    )
+
+    args = evaluate_sample_info.parse_args(
+        ["--audit-table", str(table), "--project", "data_projects/test", "--output-dir", str(tmp_path / "out")]
+    )
+    assert evaluate_sample_info.main(args) == 0
+    assert calls["rows"] == [{"Source dataset": "GSE1", "Experiment design ID": "GSE1_D1",
+                              "Sample ID": "GSM1", "Sampling time": "Day 7"}]
+    assert calls["inputs"] == ["GSE1"]
+    assert calls["model_name"] == "fake-model"
+    assert calls["language"] == "zh"
+    assert calls["paper_briefs"] is None
+    assert "report.json" in capsys.readouterr().out
+
