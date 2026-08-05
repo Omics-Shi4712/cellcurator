@@ -295,3 +295,48 @@ def test_row_audit_deterministic_hit_does_not_reach_llm():
     assert llm.calls[0][0].count('"Sampling time"') == 0  # 待判定列不含 Sampling time
     sampling = next(c for c in audit.cells if c.verdict.cell == "Sampling time")
     assert sampling.deterministic is True
+
+
+from extraction.cell_audit import (
+    DESIGN_LEVEL_COLUMNS,
+    DesignAudit,
+    DesignAuditCells,
+    run_design_audit,
+)
+
+
+def _design_pass(cell: str):
+    from extraction.cell_audit import CellVerdict
+    return CellVerdict(cell=cell, verdict="pass", issue=None, evidence_source="design_level", reason="")
+
+
+def test_design_audit_all_deterministic_skips_llm():
+    # 两列都是裸 unknown → 全部确定性 flag，不调用 LLM。
+    rows = [_row(**{"Experiment design": "unknown", "EMT relevance": "unknown"})]
+    llm = FakeAuditLLM()
+    audit = run_design_audit("GSE1", "GSE1_D1", rows, _inputs(), llm)
+    assert audit.status == "flag"
+    assert llm.calls == []
+    assert len(audit.cells) == 2
+    assert all(cell.deterministic for cell in audit.cells)
+
+
+def test_design_audit_llm_pass_yields_pass():
+    cells = [_design_pass(c) for c in DESIGN_LEVEL_COLUMNS]
+    audit = run_design_audit("GSE1", "GSE1_D1", [_row()], _inputs(), FakeAuditLLM(cells=[cells]))
+    assert audit.status == "pass"
+    assert audit.missing_cells == []
+
+
+def test_design_audit_missing_cell_is_uncertain():
+    llm = FakeAuditLLM(cells=[[_design_pass("Experiment design")]])  # 缺 EMT relevance
+    audit = run_design_audit("GSE1", "GSE1_D1", [_row()], _inputs(), llm)
+    assert audit.status == "uncertain"
+    assert audit.missing_cells == ["EMT relevance"]
+
+
+def test_design_audit_llm_error_is_uncertain():
+    llm = FakeAuditLLM(raise_error=RuntimeError("offline"))
+    audit = run_design_audit("GSE1", "GSE1_D1", [_row()], _inputs(), llm)
+    assert audit.status == "uncertain"
+    assert audit.error is not None

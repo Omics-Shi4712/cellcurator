@@ -311,3 +311,47 @@ def run_row_audit(row: dict[str, str], inputs: ExtractionInputs, llm: CellAuditL
     ordered = [merged[c] for c in ROW_EVALUATED_COLUMNS if c in merged]
     return RowAudit(row["Source dataset"], row["Experiment design ID"], row["Sample ID"],
                     status, ordered, error, missing)
+
+
+@dataclass
+class DesignAudit:
+    source_dataset: str
+    experiment_design_id: str
+    status: Literal["pass", "flag", "uncertain"]
+    cells: list[AuditedCell]
+    error: str | None = None
+    missing_cells: list[str] = field(default_factory=list)
+
+
+def run_design_audit(gse: str, design_id: str, design_rows: Sequence[dict[str, str]],
+                     inputs: ExtractionInputs, llm: CellAuditLLM, *, language: str = "zh") -> DesignAudit:
+    """对每个 include 设计做设计级 2 格复核：确定性兜底优先，未命中列交 LLM。"""
+    context = design_audit_context(gse, design_id, design_rows, inputs)
+    first = design_rows[0]
+    deterministic: dict[str, AuditedCell] = {}
+    for column in DESIGN_LEVEL_COLUMNS:
+        hit = deterministic_cell_verdict(column, first.get(column, ""))
+        if hit is not None:
+            deterministic[column] = hit
+    llm_columns = [c for c in DESIGN_LEVEL_COLUMNS if c not in deterministic]
+    llm_cells: list[CellVerdict] = []
+    error: str | None = None
+    if llm_columns:
+        prompt = design_audit_prompt({**context, "cells_to_judge": llm_columns}, language=language)
+        try:
+            parsed = llm.generate(prompt, schema=DesignAuditCells)
+            if not isinstance(parsed, DesignAuditCells):
+                parsed = DesignAuditCells.model_validate(parsed)
+            llm_cells = list(parsed.cells)
+        except Exception as exc:
+            error = f"设计级评审失败：{exc}"
+    merged = {**{cell.cell: AuditedCell(cell) for cell in llm_cells}, **deterministic}
+    missing = [c for c in DESIGN_LEVEL_COLUMNS if c not in merged]
+    if error is not None or missing:
+        status: Literal["pass", "flag", "uncertain"] = "uncertain"
+    elif any(cell.verdict.verdict == "flag" for cell in merged.values()):
+        status = "flag"
+    else:
+        status = "pass"
+    ordered = [merged[c] for c in DESIGN_LEVEL_COLUMNS if c in merged]
+    return DesignAudit(gse, design_id, status, ordered, error, missing)
