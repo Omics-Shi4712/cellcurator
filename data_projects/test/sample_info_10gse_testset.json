@@ -1,0 +1,79 @@
+{
+  "name": "sample_info_10gse_manual_review_batch_2",
+  "version": 1,
+  "purpose": "干预时序样本单表第二批低 GSM 数量真实 GSE 人工核验集",
+  "gse_ids": [
+    "GSE124898",
+    "GSE139386",
+    "GSE143317",
+    "GSE146590",
+    "GSE153697",
+    "GSE195525",
+    "GSE205765",
+    "GSE228279",
+    "GSE232525",
+    "GSE118056"
+  ],
+  "cases": [
+    {
+      "gse_id": "GSE124898",
+      "gsm_count": 2,
+      "scenario": "Sezary 综合征治疗后肿瘤与非肿瘤细胞分群",
+      "review_focus": "确认治疗后样本中的肿瘤/非肿瘤细胞群注释及分群依据。"
+    },
+    {
+      "gse_id": "GSE139386",
+      "gsm_count": 2,
+      "scenario": "ALK 亲本细胞与 ceritinib 获得性耐药细胞比较",
+      "review_focus": "区分亲本和获得性耐药亚系，核对 ceritinib 暴露及耐药状态。"
+    },
+    {
+      "gse_id": "GSE143317",
+      "gsm_count": 2,
+      "scenario": "BCMA CAR-T 治疗后复发样本",
+      "review_focus": "确认复发病例与 BCMA CAR-T 治疗史，检查复发样本的时间和细胞来源。"
+    },
+    {
+      "gse_id": "GSE146590",
+      "gsm_count": 2,
+      "scenario": "AML 患者 AraC 化疗前后",
+      "review_focus": "核对 AraC 化疗干预及治疗前后配对关系，避免将其他处理误作时间点。"
+    },
+    {
+      "gse_id": "GSE153697",
+      "gsm_count": 2,
+      "scenario": "B-ALL CAR-T 治疗前后 CD19 阴性复发",
+      "review_focus": "确认 CAR-T 前后样本及 CD19 阴性复发状态，检查患者配对信息。"
+    },
+    {
+      "gse_id": "GSE195525",
+      "gsm_count": 2,
+      "scenario": "DLBCL 治疗前后骨髓样本",
+      "review_focus": "核实弥漫大 B 细胞淋巴瘤骨髓样本的治疗前后时序和采样部位。"
+    },
+    {
+      "gse_id": "GSE205765",
+      "gsm_count": 2,
+      "scenario": "前列腺癌雄激素条件对照",
+      "review_focus": "区分雄激素刺激、去除或对照条件，确认处理条件不被误判为临床疗程。"
+    },
+    {
+      "gse_id": "GSE228279",
+      "gsm_count": 2,
+      "scenario": "NK/T 细胞淋巴瘤 PD-1 治疗前后",
+      "review_focus": "确认 PD-1 抑制治疗前后采样及应答相关状态，保持样本配对。"
+    },
+    {
+      "gse_id": "GSE232525",
+      "gsm_count": 2,
+      "scenario": "结肠癌 FOLFOX-bevacizumab 治疗前后",
+      "review_focus": "核对 FOLFOX 联合 bevacizumab 的治疗方案和前后样本时间关系。"
+    },
+    {
+      "gse_id": "GSE118056",
+      "gsm_count": 4,
+      "scenario": "Merkel 细胞癌免疫治疗后的晚期耐药",
+      "review_focus": "确认免疫治疗暴露、晚期耐药表型及治疗前后或应答分组信息。"
+    }
+  ]
+}
