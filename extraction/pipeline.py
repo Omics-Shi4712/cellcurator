@@ -19,7 +19,7 @@ from .inputs import ExtractionInputs
 from .models import (
     AssignmentResult, DesignDiscoveryResult, DesignSummaryBatch,
     ExperimentDesign, GSMFacts, PaperBrief, RelationshipResult,
-    SAMPLE_INFO_COLUMNS,
+    SAMPLE_INFO_COLUMNS, SAMPLE_INFO_NARROW_COLUMNS,
 )
 from .prompts import (
     assignment_prompt, assignment_prompt_en, compression_prompt, compression_prompt_en,
@@ -681,12 +681,28 @@ def build_graph(inputs: ExtractionInputs, runner: StructuredTaskRunner, registry
     return graph.compile()
 
 
+def _write_csv_atomic(
+    rows: list[dict[str, str]], path: Path, fieldnames: list[str],
+) -> None:
+    fd, raw = tempfile.mkstemp(prefix=f".{path.stem}.", suffix=".tmp", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", newline="", encoding="utf-8") as handle:
+            writer = csv.DictWriter(handle, fieldnames=fieldnames)
+            writer.writeheader()
+            writer.writerows(rows)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(raw, path)
+    finally:
+        Path(raw).unlink(missing_ok=True)
+
+
 def write_outputs(rows: list[dict[str, str]], output_dir: Path) -> Path:
-    """将最终表格行原子写入固定列顺序的 CSV。
+    """将完整主表及其临时窄表原子写入固定列顺序的 CSV。
 
     Args:
         rows: 已按照 ``SAMPLE_INFO_COLUMNS`` 组织的最终表格行。
-        output_dir: ``sample_info.csv`` 的输出目录。
+        output_dir: ``sample_info.csv`` 和 ``sample_info_narrow.csv`` 的输出目录。
 
     Returns:
         已写入的 ``sample_info.csv`` 路径。
@@ -696,12 +712,14 @@ def write_outputs(rows: list[dict[str, str]], output_dir: Path) -> Path:
     """
     output_dir.mkdir(parents=True, exist_ok=True)
     path = output_dir / "sample_info.csv"
-    fd, raw = tempfile.mkstemp(prefix=".sample_info.", suffix=".tmp", dir=output_dir)
-    try:
-        with os.fdopen(fd, "w", newline="", encoding="utf-8") as handle:
-            writer = csv.DictWriter(handle, fieldnames=SAMPLE_INFO_COLUMNS)
-            writer.writeheader(); writer.writerows(rows); handle.flush(); os.fsync(handle.fileno())
-        os.replace(raw, path)
-    finally:
-        Path(raw).unlink(missing_ok=True)
+    _write_csv_atomic(rows, path, SAMPLE_INFO_COLUMNS)
+    narrow_rows = [
+        {column: row[column] for column in SAMPLE_INFO_NARROW_COLUMNS}
+        for row in rows
+    ]
+    _write_csv_atomic(
+        narrow_rows,
+        output_dir / "sample_info_narrow.csv",
+        SAMPLE_INFO_NARROW_COLUMNS,
+    )
     return path

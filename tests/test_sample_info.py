@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import csv
 import json
 import threading
 import time
@@ -21,6 +22,7 @@ from extraction.models import (
     PaperBrief,
     RelationshipResult,
     SAMPLE_INFO_COLUMNS,
+    SAMPLE_INFO_NARROW_COLUMNS,
 )
 from extraction.pipeline import DesignResult, GSEResult, _compress_papers, _prompt_chunks, build_graph, build_registry, merge_rows, write_outputs
 from extraction.regression import build_e2e_cases
@@ -43,6 +45,20 @@ EXPECTED_SAMPLE_INFO_COLUMNS = [
     "Number of cells in the sample", "Original response status", "Response group",
     "Response group category", "Source", "Reference(Pubmed ID)", "Technology",
     "Platform", "Species", "Age", "Sequencing method", "EMT relevance",
+]
+
+EXPECTED_SAMPLE_INFO_NARROW_COLUMNS = [
+    "Sample ID", "Patient ID", "Source dataset", "Reference(Pubmed ID)",
+    "Therapeutic regimen recorded in the data source",
+    "Additional information about the therapeutic regimen",
+    "Cancer subtype recorded in the data source", "Primary or Metastatic",
+    "Additional information about the cancer", "Sampling time", "Sampling location",
+    "Number of cells in the sample", "Source", "Technology", "Platform",
+    "Therapeutic regimen", "Therapeutic regimen ID", "Drug type",
+    "Administration dosage", "Cancer subtype", "DOID of cancer subtype",
+    "Pediatric oncology", "Sampling location category", "Sampling cell",
+    "Cell sorting", "Original response status", "Response group",
+    "Response group category",
 ]
 
 
@@ -150,7 +166,7 @@ def test_super_series_and_cache(tmp_path):
     assert result.gse_ids == ("GSE1",) and result.entry_paths["GSE1"] == ("GSE0", "GSE1")
 
 
-def test_graph_merges_35_columns_and_writes_csv(tmp_path):
+def test_graph_writes_full_and_narrow_csv(tmp_path):
     inputs = load_extraction_inputs(write_cache(tmp_path), ["GSE1"])
     model = FakeModel()
     runner = StructuredTaskRunner(model, tmp_path / "work", TEST_EXECUTION, {"model": "fake"})
@@ -165,6 +181,18 @@ def test_graph_merges_35_columns_and_writes_csv(tmp_path):
         assert result["rows"][0][column] == ""
     path = write_outputs(result["rows"], tmp_path / "out")
     assert path.exists() and path.read_text().splitlines()[0].split(",") == EXPECTED_SAMPLE_INFO_COLUMNS
+    assert SAMPLE_INFO_NARROW_COLUMNS == EXPECTED_SAMPLE_INFO_NARROW_COLUMNS
+    narrow_path = tmp_path / "out" / "sample_info_narrow.csv"
+    assert narrow_path.exists()
+    with path.open(newline="", encoding="utf-8") as handle:
+        full_rows = list(csv.DictReader(handle))
+    with narrow_path.open(newline="", encoding="utf-8") as handle:
+        narrow_rows = list(csv.DictReader(handle))
+    assert len(full_rows) == len(narrow_rows) == 2
+    assert narrow_rows == [
+        {column: row[column] for column in EXPECTED_SAMPLE_INFO_NARROW_COLUMNS}
+        for row in full_rows
+    ]
     discovery_prompts = [prompt for name, prompt in model.calls if name == "DesignDiscoveryResult"]
     assert discovery_prompts and '"organism": "Homo sapiens"' in discovery_prompts[0]
 

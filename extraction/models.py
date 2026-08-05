@@ -23,6 +23,23 @@ SAMPLE_INFO_COLUMNS = [
     "Platform", "Species", "Age", "Sequencing method", "EMT relevance",
 ]
 
+SAMPLE_INFO_NARROW_COLUMNS = [
+    "Sample ID", "Patient ID", "Source dataset", "Reference(Pubmed ID)",
+    "Therapeutic regimen recorded in the data source",
+    "Additional information about the therapeutic regimen",
+    "Cancer subtype recorded in the data source", "Primary or Metastatic",
+    "Additional information about the cancer", "Sampling time", "Sampling location",
+    "Number of cells in the sample", "Source", "Technology", "Platform",
+    "Therapeutic regimen", "Therapeutic regimen ID", "Drug type",
+    "Administration dosage", "Cancer subtype", "DOID of cancer subtype",
+    "Pediatric oncology", "Sampling location category", "Sampling cell",
+    "Cell sorting", "Original response status", "Response group",
+    "Response group category",
+]
+
+if not set(SAMPLE_INFO_NARROW_COLUMNS) <= set(SAMPLE_INFO_COLUMNS):
+    raise ValueError("临时窄表字段必须全部属于完整主表字段")
+
 
 class JsonModel(BaseModel):
     """只检查声明字段及其基础类型；模型多返回的字段直接忽略。"""
