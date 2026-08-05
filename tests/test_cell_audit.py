@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import pytest
 
+import csv
+
 from extraction.cell_audit import (
     DESIGN_LEVEL_COLUMNS,
     FACTS_COLUMNS,
@@ -11,6 +13,7 @@ from extraction.cell_audit import (
     CellVerdict,
 )
 from extraction.models import SAMPLE_INFO_COLUMNS
+from extraction.models import SAMPLE_INFO_NARROW_COLUMNS
 
 
 def test_row_evaluated_columns_count_is_22():
@@ -50,6 +53,38 @@ def test_cell_verdict_parses_spec_example():
     assert verdict.issue == CellIssue.UNSUPPORTED
     assert verdict.evidence_source == "gsm_facts"
     assert verdict.cell == "Sampling time"
+
+
+def test_write_narrow_quality_table_cuts_interleaved_table(tmp_path):
+    from extraction.cell_audit import write_narrow_quality_table
+
+    source = tmp_path / "table_with_quality.csv"
+    output = tmp_path / "sample_info_narrow.csv"
+    markdown = tmp_path / "sample_info_narrow.md"
+    data = {column: f"{column}-value" for column in SAMPLE_INFO_COLUMNS}
+    data["Sample ID"] = "GSM1"
+    quality = {column: "" for column in SAMPLE_INFO_COLUMNS}
+    quality["Sample ID"] = "QUALITY"
+    quality["Sampling time"] = "FLAG[unsupported] 原因含 | 符号（证据来源：gsm_facts）"
+    with source.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=SAMPLE_INFO_COLUMNS)
+        writer.writeheader()
+        writer.writerow(data)
+        writer.writerow(quality)
+
+    write_narrow_quality_table(source, output, markdown)
+
+    with output.open(newline="", encoding="utf-8-sig") as handle:
+        rows = list(csv.reader(handle))
+    assert rows[0] == SAMPLE_INFO_NARROW_COLUMNS
+    assert len(rows) == 3
+    assert rows[1][0] == "GSM1"
+    assert rows[2][0] == "QUALITY"
+    assert "FLAG[unsupported]" in rows[2][9]
+    assert "gsm_facts" in rows[2][9]
+    content = markdown.read_text(encoding="utf-8")
+    assert "\\|" in content
+    assert "🙂" not in content
 
 
 from extraction.cell_audit import (
@@ -675,7 +710,7 @@ def test_run_cell_audit_end_to_end(tmp_path):
     inputs = _inputs(gsm_ids=("GSM1",))
     rows = [_row()]
     cells = [[_design_pass(c) for c in DESIGN_LEVEL_COLUMNS],
-             [_pass_verdict(c) for c in ROW_EVALUATED_COLUMNS]]
+             [_flag_verdict("Sampling time")] + [_pass_verdict(c) for c in ROW_EVALUATED_COLUMNS if c != "Sampling time"]]
     llm = FakeAuditLLM(cells=cells)
     report = run_cell_audit(rows, inputs, llm, output_dir=tmp_path, model_name="fake-model",
                             max_concurrency=1)
@@ -684,6 +719,17 @@ def test_run_cell_audit_end_to_end(tmp_path):
     assert (tmp_path / CELL_AUDIT_SUBDIR / "designs" / "GSE1" / "GSE1_D1.json").is_file()
     assert (tmp_path / CELL_AUDIT_SUBDIR / "rows" / "GSE1" / "GSE1_D1" / "GSM1.json").is_file()
     assert not (tmp_path / "sample_info.csv").exists()  # audit 不写正式 CSV
+    narrow = tmp_path / "sample_info_narrow_with_quality.csv"
+    assert narrow.is_file()
+    with narrow.open(newline="", encoding="utf-8-sig") as handle:
+        narrowed = list(csv.reader(handle))
+    assert narrowed[0] == SAMPLE_INFO_NARROW_COLUMNS
+    assert len(narrowed) == 3
+    quality = narrowed[2]
+    assert quality[0] == "QUALITY"
+    sampling_time_index = SAMPLE_INFO_NARROW_COLUMNS.index("Sampling time")
+    assert "FLAG[should_be_unknown]" in quality[sampling_time_index]
+    assert "gsm_facts" in quality[sampling_time_index]
     assert len(llm.calls) == 2  # 1 行 + 1 设计
 
 
