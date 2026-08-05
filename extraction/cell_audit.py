@@ -254,3 +254,60 @@ Cells to judge: {_json(judge)}
 候选值（每格标列名）：{_json(candidates)}
 待判定列：{_json(judge)}
 {_OUTPUT_SCHEMA_ZH}"""
+
+
+from dataclasses import dataclass, field
+from typing import Protocol
+
+from pydantic import BaseModel
+
+
+class CellAuditLLM(Protocol):
+    model_name: str
+
+    def generate(self, prompt: str, schema: type[BaseModel] | None = None) -> Any: ...
+
+
+@dataclass
+class RowAudit:
+    source_dataset: str
+    experiment_design_id: str
+    sample_id: str
+    status: Literal["pass", "flag", "uncertain"]
+    cells: list[AuditedCell]
+    error: str | None = None
+    missing_cells: list[str] = field(default_factory=list)
+
+
+def run_row_audit(row: dict[str, str], inputs: ExtractionInputs, llm: CellAuditLLM, *,
+                  language: str = "zh", paper_briefs: Sequence[dict[str, str]] | None = None) -> RowAudit:
+    """对一行主表做逐格复核：确定性兜底优先，未命中的列交 LLM。"""
+    context = row_audit_context(row, inputs, paper_briefs=paper_briefs)
+    deterministic: dict[str, AuditedCell] = {}
+    for column in ROW_EVALUATED_COLUMNS:
+        hit = deterministic_cell_verdict(column, row.get(column, ""))
+        if hit is not None:
+            deterministic[column] = hit
+    llm_columns = [c for c in ROW_EVALUATED_COLUMNS if c not in deterministic]
+    llm_cells: list[CellVerdict] = []
+    error: str | None = None
+    if llm_columns:
+        prompt = row_audit_prompt({**context, "cells_to_judge": llm_columns}, language=language)
+        try:
+            parsed = llm.generate(prompt, schema=RowAuditCells)
+            if not isinstance(parsed, RowAuditCells):
+                parsed = RowAuditCells.model_validate(parsed)
+            llm_cells = list(parsed.cells)
+        except Exception as exc:
+            error = f"行级逐格评审失败：{exc}"
+    merged = {**{cell.cell: AuditedCell(cell) for cell in llm_cells}, **deterministic}
+    missing = [c for c in ROW_EVALUATED_COLUMNS if c not in merged]
+    if error is not None or missing:
+        status: Literal["pass", "flag", "uncertain"] = "uncertain"
+    elif any(cell.verdict.verdict == "flag" for cell in merged.values()):
+        status = "flag"
+    else:
+        status = "pass"
+    ordered = [merged[c] for c in ROW_EVALUATED_COLUMNS if c in merged]
+    return RowAudit(row["Source dataset"], row["Experiment design ID"], row["Sample ID"],
+                    status, ordered, error, missing)

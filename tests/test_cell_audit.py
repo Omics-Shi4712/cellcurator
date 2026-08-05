@@ -183,3 +183,115 @@ def test_design_audit_prompt_mentions_member_gsms_and_emt():
     prompt = design_audit_prompt({**context, "cells_to_judge": ["Experiment design", "EMT relevance"]}, language="zh")
     assert "成员 GSM 证据" in prompt
     assert "EMT relevance" in prompt
+
+
+from extraction.cell_audit import (
+    ROW_EVALUATED_COLUMNS,
+    RowAudit,
+    RowAuditCells,
+    run_row_audit,
+)
+# NOTE: brief 原含 `from extraction.models import CellVerdict as _CellVerdict`（noqa 占位），
+# 但 extraction.models 未定义 CellVerdict，会永久 ImportError 拖垮整个模块；
+# 实际使用 cell_audit.CellVerdict（见 _pass_verdict/_flag_verdict 内 import）。
+
+
+def _evidence_of(column: str) -> str:
+    if column in FACTS_COLUMNS:
+        return "gsm_facts"
+    return "design_relationship"
+
+
+def _pass_verdict(column: str):
+    from extraction.cell_audit import CellVerdict
+    return CellVerdict(cell=column, verdict="pass", issue=None,
+                       evidence_source=_evidence_of(column), reason="")
+
+
+def _flag_verdict(column: str):
+    from extraction.cell_audit import CellIssue, CellVerdict
+    return CellVerdict(cell=column, verdict="flag", issue=CellIssue.SHOULD_BE_UNKNOWN,
+                       evidence_source=_evidence_of(column), reason="测试 flag")
+
+
+class FakeAuditLLM:
+    """记录每次调用并按请求列返回 pass verdict 的测试替身。"""
+
+    model_name = "fake-model"
+
+    def __init__(self, cells=None, raise_error=None):
+        self.queue = list(cells or [])
+        self.raise_error = raise_error
+        self.calls = []
+
+    def generate(self, prompt, schema=None):
+        self.calls.append((prompt, schema))
+        if self.raise_error:
+            raise self.raise_error
+        cells = self.queue.pop(0) if self.queue else []
+        return schema(cells=cells)
+
+
+def test_row_audit_all_deterministic_skips_llm():
+    # 22 列全为空串 → 全部确定性 flag，不调用 LLM。
+    row = _row()
+    row.update({col: "" for col in ROW_EVALUATED_COLUMNS})
+    llm = FakeAuditLLM()
+    audit = run_row_audit(row, _inputs(), llm)
+    assert audit.status == "flag"
+    assert audit.missing_cells == []
+    assert llm.calls == []
+    assert len(audit.cells) == 22
+    assert all(cell.deterministic for cell in audit.cells)
+
+
+def test_row_audit_llm_pass_yields_pass():
+    llm = FakeAuditLLM(cells=[[_pass_verdict(c) for c in ROW_EVALUATED_COLUMNS]])
+    audit = run_row_audit(_row(), _inputs(), llm)
+    assert audit.status == "pass"
+    assert audit.missing_cells == []
+    assert len(llm.calls) == 1
+    assert len(audit.cells) == 22
+
+
+def test_row_audit_any_flag_marks_row_flag():
+    cells = [_pass_verdict(c) for c in ROW_EVALUATED_COLUMNS]
+    cells[5] = _flag_verdict(ROW_EVALUATED_COLUMNS[5])
+    audit = run_row_audit(_row(), _inputs(), FakeAuditLLM(cells=[cells]))
+    assert audit.status == "flag"
+
+
+def test_row_audit_missing_cell_is_uncertain():
+    cells = [_pass_verdict(c) for c in ROW_EVALUATED_COLUMNS[:-1]]  # 少 1 列
+    audit = run_row_audit(_row(), _inputs(), FakeAuditLLM(cells=[cells]))
+    assert audit.status == "uncertain"
+    assert audit.missing_cells == [ROW_EVALUATED_COLUMNS[-1]]
+
+
+def test_row_audit_llm_error_is_uncertain():
+    llm = FakeAuditLLM(raise_error=RuntimeError("offline"))
+    audit = run_row_audit(_row(), _inputs(), llm)
+    assert audit.status == "uncertain"
+    assert audit.error is not None
+
+
+def test_row_audit_ignores_extra_llm_cells():
+    extra = _pass_verdict("Not a real column")
+    cells = [_pass_verdict(c) for c in ROW_EVALUATED_COLUMNS] + [extra]
+    audit = run_row_audit(_row(), _inputs(), FakeAuditLLM(cells=[cells]))
+    assert audit.status == "pass"
+    assert "Not a real column" not in [c.verdict.cell for c in audit.cells]
+
+
+def test_row_audit_deterministic_hit_does_not_reach_llm():
+    row = _row()
+    row["Sampling time"] = "unknown"  # 确定性命中
+    expected_llm = [c for c in ROW_EVALUATED_COLUMNS if c != "Sampling time"]
+    llm = FakeAuditLLM(cells=[[_pass_verdict(c) for c in expected_llm]])
+    audit = run_row_audit(row, _inputs(), llm)
+    # brief 原文为 status=="pass"，但裸 unknown 被确定性规则 flag（SHOULD_BE_UNKNOWN），
+    # 本行含 flag 格 → 状态应为 flag；确定性命中不进 LLM 才是本测试要验证的核心。
+    assert audit.status == "flag"
+    assert llm.calls[0][0].count('"Sampling time"') == 0  # 待判定列不含 Sampling time
+    sampling = next(c for c in audit.cells if c.verdict.cell == "Sampling time")
+    assert sampling.deterministic is True
