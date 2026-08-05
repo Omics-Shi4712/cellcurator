@@ -282,6 +282,35 @@ class RowAudit:
     missing_cells: list[str] = field(default_factory=list)
 
 
+def _extract_json(text: str) -> Any:
+    """从模型纯文本回复中提取 JSON：先剥代码围栏，再取首个 {…} 块。"""
+    stripped = text.strip()
+    if stripped.startswith("```"):
+        lines = stripped.splitlines()
+        stripped = "\n".join(lines[1:-1]) if len(lines) >= 3 else ""
+    start = stripped.find("{")
+    end = stripped.rfind("}")
+    if start == -1 or end == -1 or end <= start:
+        raise ValueError("模型回复中未找到 JSON 对象")
+    return json.loads(stripped[start:end + 1])
+
+
+def _request_cells(llm: CellAuditLLM, prompt: str,
+                   schema: type[RowAuditCells] | type[DesignAuditCells]) -> list[CellVerdict]:
+    """按 schema 调 LLM；网关拒绝 json_schema 结构化输出时，回退为纯文本调用并解析 JSON。
+
+    结构化与文本两条路径都失败时异常向上抛出，由调用方把该行/设计标为 uncertain。
+    """
+    try:
+        parsed = llm.generate(prompt, schema=schema)
+    except Exception:
+        text = llm.generate(prompt)  # schema=None → 纯文本，不依赖 response_format
+        parsed = schema.model_validate(_extract_json(text))
+    if not isinstance(parsed, schema):
+        parsed = schema.model_validate(parsed)
+    return list(parsed.cells)
+
+
 def run_row_audit(row: dict[str, str], inputs: ExtractionInputs, llm: CellAuditLLM, *,
                   language: str = "zh", paper_briefs: Sequence[dict[str, str]] | None = None) -> RowAudit:
     """对一行主表做逐格复核：确定性兜底优先，未命中的列交 LLM。"""
@@ -301,10 +330,7 @@ def run_row_audit(row: dict[str, str], inputs: ExtractionInputs, llm: CellAuditL
     if llm_columns:
         prompt = row_audit_prompt({**context, "cells_to_judge": llm_columns}, language=language)
         try:
-            parsed = llm.generate(prompt, schema=RowAuditCells)
-            if not isinstance(parsed, RowAuditCells):
-                parsed = RowAuditCells.model_validate(parsed)
-            llm_cells = list(parsed.cells)
+            llm_cells = _request_cells(llm, prompt, RowAuditCells)
         except Exception as exc:
             error = f"行级逐格评审失败：{exc}"
     merged = {**{cell.cell: AuditedCell(cell) for cell in llm_cells}, **deterministic}
@@ -350,10 +376,7 @@ def run_design_audit(gse: str, design_id: str, design_rows: Sequence[dict[str, s
     if llm_columns:
         prompt = design_audit_prompt({**context, "cells_to_judge": llm_columns}, language=language)
         try:
-            parsed = llm.generate(prompt, schema=DesignAuditCells)
-            if not isinstance(parsed, DesignAuditCells):
-                parsed = DesignAuditCells.model_validate(parsed)
-            llm_cells = list(parsed.cells)
+            llm_cells = _request_cells(llm, prompt, DesignAuditCells)
         except Exception as exc:
             error = f"设计级评审失败：{exc}"
     merged = {**{cell.cell: AuditedCell(cell) for cell in llm_cells}, **deterministic}

@@ -235,6 +235,61 @@ class FakeAuditLLM:
         return schema(cells=cells)
 
 
+class FakeFallbackLLM:
+    """结构化调用（schema 非空）抛错、纯文本调用（schema=None）返回 JSON 文本的替身。"""
+
+    model_name = "fake-model"
+
+    def __init__(self, json_text, structured_error=None):
+        self.json_text = json_text
+        self.structured_error = structured_error or RuntimeError("json_schema unavailable")
+        self.calls = []
+
+    def generate(self, prompt, schema=None):
+        self.calls.append((prompt, schema))
+        if schema is not None:
+            raise self.structured_error
+        return self.json_text
+
+
+def test_row_audit_falls_back_to_text_json_when_schema_unavailable():
+    # 网关拒绝 json_schema：结构化调用抛错，回退为纯文本调用并解析 JSON。
+    cells = [_pass_verdict(c) for c in ROW_EVALUATED_COLUMNS]
+    text = json.dumps({"cells": [c.model_dump(mode="json") for c in cells]}, ensure_ascii=False)
+    llm = FakeFallbackLLM(text)
+    audit = run_row_audit(_row(), _inputs(), llm)
+    assert audit.status == "pass"
+    assert audit.missing_cells == []
+    assert len(audit.cells) == 22
+    assert len(llm.calls) == 2  # 结构化一次 + 文本回退一次
+    assert llm.calls[0][1] is RowAuditCells
+    assert llm.calls[1][1] is None
+
+
+def test_row_audit_fallback_parses_fenced_json():
+    cells = [_pass_verdict(c) for c in ROW_EVALUATED_COLUMNS]
+    raw = json.dumps({"cells": [c.model_dump(mode="json") for c in cells]}, ensure_ascii=False)
+    llm = FakeFallbackLLM(f"```json\n{raw}\n```")
+    audit = run_row_audit(_row(), _inputs(), llm)
+    assert audit.status == "pass"
+    assert len(audit.cells) == 22
+
+
+def test_row_audit_fallback_non_json_is_uncertain():
+    llm = FakeFallbackLLM("抱歉，我无法返回 JSON")
+    audit = run_row_audit(_row(), _inputs(), llm)
+    assert audit.status == "uncertain"
+    assert audit.error is not None
+
+
+def test_extract_json_strips_fence_and_finds_object():
+    from extraction.cell_audit import _extract_json
+    assert _extract_json('```json\n{"a": 1}\n```') == {"a": 1}
+    assert _extract_json('前缀 {"cells": []} 后缀') == {"cells": []}
+    with pytest.raises(ValueError, match="JSON"):
+        _extract_json("没有 JSON")
+
+
 def test_row_audit_all_deterministic_skips_llm():
     # 22 列全为空串 → 全部确定性 flag，不调用 LLM。
     row = _row()
