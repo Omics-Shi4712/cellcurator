@@ -285,7 +285,11 @@ class RowAudit:
 def run_row_audit(row: dict[str, str], inputs: ExtractionInputs, llm: CellAuditLLM, *,
                   language: str = "zh", paper_briefs: Sequence[dict[str, str]] | None = None) -> RowAudit:
     """对一行主表做逐格复核：确定性兜底优先，未命中的列交 LLM。"""
-    context = row_audit_context(row, inputs, paper_briefs=paper_briefs)
+    try:
+        context = row_audit_context(row, inputs, paper_briefs=paper_briefs)
+    except Exception as exc:
+        return RowAudit(row["Source dataset"], row["Experiment design ID"], row["Sample ID"],
+                        "uncertain", [], error=f"行级逐格评审失败：{exc}")
     deterministic: dict[str, AuditedCell] = {}
     for column in ROW_EVALUATED_COLUMNS:
         hit = deterministic_cell_verdict(column, row.get(column, ""))
@@ -304,6 +308,7 @@ def run_row_audit(row: dict[str, str], inputs: ExtractionInputs, llm: CellAuditL
         except Exception as exc:
             error = f"行级逐格评审失败：{exc}"
     merged = {**{cell.cell: AuditedCell(cell) for cell in llm_cells}, **deterministic}
+    merged = {c: merged[c] for c in ROW_EVALUATED_COLUMNS if c in merged}
     missing = [c for c in ROW_EVALUATED_COLUMNS if c not in merged]
     if error is not None or missing:
         status: Literal["pass", "flag", "uncertain"] = "uncertain"
@@ -329,7 +334,10 @@ class DesignAudit:
 def run_design_audit(gse: str, design_id: str, design_rows: Sequence[dict[str, str]],
                      inputs: ExtractionInputs, llm: CellAuditLLM, *, language: str = "zh") -> DesignAudit:
     """对每个 include 设计做设计级 2 格复核：确定性兜底优先，未命中列交 LLM。"""
-    context = design_audit_context(gse, design_id, design_rows, inputs)
+    try:
+        context = design_audit_context(gse, design_id, design_rows, inputs)
+    except Exception as exc:
+        return DesignAudit(gse, design_id, "uncertain", [], error=f"设计级评审失败：{exc}")
     first = design_rows[0]
     deterministic: dict[str, AuditedCell] = {}
     for column in DESIGN_LEVEL_COLUMNS:
@@ -349,6 +357,7 @@ def run_design_audit(gse: str, design_id: str, design_rows: Sequence[dict[str, s
         except Exception as exc:
             error = f"设计级评审失败：{exc}"
     merged = {**{cell.cell: AuditedCell(cell) for cell in llm_cells}, **deterministic}
+    merged = {c: merged[c] for c in DESIGN_LEVEL_COLUMNS if c in merged}
     missing = [c for c in DESIGN_LEVEL_COLUMNS if c not in merged]
     if error is not None or missing:
         status: Literal["pass", "flag", "uncertain"] = "uncertain"
@@ -372,6 +381,11 @@ def _safe_component(value: str) -> str:
     if value in {".", ".."} or "/" in value or "\\" in value or "\x00" in value:
         raise ValueError(f"unsafe cell-audit path component: {value!r}")
     return value
+
+
+def _issue_breakdown(counts: Counter[str]) -> dict[str, int]:
+    """issue 计数降序前过滤 None 键：flag 格可能携带 issue=None，排序时会崩。"""
+    return dict(sorted((k, v) for k, v in counts.items() if k is not None))
 
 
 def write_cell_audit_outputs(row_audits: Sequence[RowAudit], design_audits: Sequence[DesignAudit],
@@ -448,7 +462,7 @@ def write_cell_audit_outputs(row_audits: Sequence[RowAudit], design_audits: Sequ
         "flag_cells": len(flagged_cells),
         "designs_flagged": sum(1 for a in design_audits if a.status == "flag"),
         "designs_uncertain": sum(1 for a in design_audits if a.status == "uncertain"),
-        "by_issue": dict(sorted(issue_counts.items())),
+        "by_issue": _issue_breakdown(issue_counts),
         "per_gse": {gse: dict(counts) for gse, counts in sorted(per_gse.items())},
     }
     report = {
@@ -469,7 +483,7 @@ def write_cell_audit_outputs(row_audits: Sequence[RowAudit], design_audits: Sequ
         f"- flag 行：{summary['flagged_rows']}",
         f"- uncertain 行：{summary['uncertain_rows']}",
         f"- flag 格：{summary['flag_cells']}",
-        f"- issue 分布：{', '.join(f'{k}: {v}' for k, v in sorted(issue_counts.items())) or '无'}",
+        f"- issue 分布：{', '.join(f'{k}: {v}' for k, v in _issue_breakdown(issue_counts).items()) or '无'}",
         f"- 设计级 flag：{summary['designs_flagged']}", "",
         "## 按 GSE", "",
     ]

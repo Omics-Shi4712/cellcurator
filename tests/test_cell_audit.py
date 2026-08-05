@@ -275,11 +275,31 @@ def test_row_audit_llm_error_is_uncertain():
     assert audit.error is not None
 
 
+def test_row_audit_cache_miss_degrades_to_uncertain():
+    # GSM99 不在 _inputs() 的 gsm_cache 里；证据切片构造失败应降级为 uncertain 而非抛异常。
+    audit = run_row_audit(_row(**{"Sample ID": "GSM99"}), _inputs(), FakeAuditLLM())
+    assert audit.status == "uncertain"
+    assert audit.error is not None
+    assert audit.cells == []
+    assert audit.missing_cells == []
+
+
 def test_row_audit_ignores_extra_llm_cells():
     extra = _pass_verdict("Not a real column")
     cells = [_pass_verdict(c) for c in ROW_EVALUATED_COLUMNS] + [extra]
     audit = run_row_audit(_row(), _inputs(), FakeAuditLLM(cells=[cells]))
     assert audit.status == "pass"
+    assert "Not a real column" not in [c.verdict.cell for c in audit.cells]
+
+
+def test_row_audit_extra_flagged_column_does_not_flip_status():
+    # LLM 返回幻觉列名且 verdict=flag：该格被丢弃，不应把整行状态翻成 flag。
+    cells = [_pass_verdict(c) for c in ROW_EVALUATED_COLUMNS]
+    cells.append(CellVerdict(cell="Not a real column", verdict="flag", issue=CellIssue.UNSUPPORTED,
+                             evidence_source="design_relationship", reason="x"))
+    audit = run_row_audit(_row(), _inputs(), FakeAuditLLM(cells=[cells]))
+    assert audit.status == "pass"
+    assert audit.missing_cells == []
     assert "Not a real column" not in [c.verdict.cell for c in audit.cells]
 
 
@@ -340,6 +360,16 @@ def test_design_audit_llm_error_is_uncertain():
     audit = run_design_audit("GSE1", "GSE1_D1", [_row()], _inputs(), llm)
     assert audit.status == "uncertain"
     assert audit.error is not None
+
+
+def test_design_audit_cache_miss_degrades_to_uncertain():
+    # 成员 GSM99 不在 gsm_cache 里：设计证据切片构造失败应降级为 uncertain 而非抛异常。
+    rows = [_row(**{"Sample ID": "GSM99"})]
+    audit = run_design_audit("GSE1", "GSE1_D1", rows, _inputs(), FakeAuditLLM())
+    assert audit.status == "uncertain"
+    assert audit.error is not None
+    assert audit.cells == []
+    assert audit.missing_cells == []
 
 
 import json
@@ -423,6 +453,23 @@ def test_write_outputs_marks_deterministic_flag_cells(tmp_path):
     assert payload["flagged_cells"][0]["deterministic"] is True
     md = (tmp_path / CELL_AUDIT_SUBDIR / "summary.md").read_text(encoding="utf-8")
     assert "确定性兜底" in md
+
+
+def test_write_outputs_handles_flag_with_null_issue(tmp_path):
+    # verdict=flag 且 issue=None 是 schema 合法响应；排序 issue 分布时应过滤 None 键。
+    row_audits = [RowAudit("GSE1", "GSE1_D1", "GSM1", "flag", [
+        AuditedCell(CellVerdict(cell="Sampling time", verdict="flag", issue=None,
+                                evidence_source="gsm_facts", reason="r")),
+        _flag_cell("Cell sorting", "gsm_facts"),
+    ])]
+    report = write_cell_audit_outputs(row_audits, [], tmp_path, model_name="fake-model")
+    base = tmp_path / CELL_AUDIT_SUBDIR
+    payload = json.loads(report.read_text(encoding="utf-8"))
+    assert (base / "summary.md").is_file()
+    assert payload["summary"]["by_issue"] == {"should_be_unknown": 1}
+    assert any(item["issue"] is None for item in payload["flagged_cells"])
+    md = (base / "summary.md").read_text(encoding="utf-8")
+    assert "should_be_unknown: 1" in md
 
 
 @pytest.mark.parametrize("bad", ["", " ", ".", "..", "a/b", "a\\b", "a\x00b"])
