@@ -712,4 +712,9 @@ def run_cell_audit(rows: Sequence[dict[str, str]], inputs: ExtractionInputs, llm
         language=language,
     )
     write_quality_table(rows, row_audits, design_audits, output_dir, language=language)
+    write_narrow_quality_table(
+        output_dir / CELL_AUDIT_SUBDIR / "table_with_quality.csv",
+        output_dir / "sample_info_narrow_with_quality.csv",
+        output_dir / "sample_info_narrow_with_quality.md",
+    )
     return report_path

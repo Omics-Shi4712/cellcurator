@@ -710,7 +710,7 @@ def test_run_cell_audit_end_to_end(tmp_path):
     inputs = _inputs(gsm_ids=("GSM1",))
     rows = [_row()]
     cells = [[_design_pass(c) for c in DESIGN_LEVEL_COLUMNS],
-             [_pass_verdict(c) for c in ROW_EVALUATED_COLUMNS]]
+             [_flag_verdict("Sampling time")] + [_pass_verdict(c) for c in ROW_EVALUATED_COLUMNS if c != "Sampling time"]]
     llm = FakeAuditLLM(cells=cells)
     report = run_cell_audit(rows, inputs, llm, output_dir=tmp_path, model_name="fake-model",
                             max_concurrency=1)
@@ -719,6 +719,17 @@ def test_run_cell_audit_end_to_end(tmp_path):
     assert (tmp_path / CELL_AUDIT_SUBDIR / "designs" / "GSE1" / "GSE1_D1.json").is_file()
     assert (tmp_path / CELL_AUDIT_SUBDIR / "rows" / "GSE1" / "GSE1_D1" / "GSM1.json").is_file()
     assert not (tmp_path / "sample_info.csv").exists()  # audit 不写正式 CSV
+    narrow = tmp_path / "sample_info_narrow_with_quality.csv"
+    assert narrow.is_file()
+    with narrow.open(newline="", encoding="utf-8-sig") as handle:
+        narrowed = list(csv.reader(handle))
+    assert narrowed[0] == SAMPLE_INFO_NARROW_COLUMNS
+    assert len(narrowed) == 3
+    quality = narrowed[2]
+    assert quality[0] == "QUALITY"
+    sampling_time_index = SAMPLE_INFO_NARROW_COLUMNS.index("Sampling time")
+    assert "FLAG[should_be_unknown]" in quality[sampling_time_index]
+    assert "gsm_facts" in quality[sampling_time_index]
     assert len(llm.calls) == 2  # 1 行 + 1 设计
 
 
