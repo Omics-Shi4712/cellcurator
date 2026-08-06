@@ -296,7 +296,7 @@ def test_cli_parser_accepts_audit_table_with_project_and_language():
         ["--audit-table", "t.csv", "--project", "p", "--batch", "many.json", "--output-dir", "out"],
         ["--audit-table", "t.csv", "--project", "p", "--e2e", "--output-dir", "out"],
         ["--audit-table", "t.csv", "--project", "p", "--input", "one.json", "--output-dir", "out"],
-        ["--e2e", "--project", "p", "--language", "en", "--output-dir", "out"],  # language 仅 audit
+        ["--e2e", "--project", "p", "--language", "zh", "--output-dir", "out"],  # language 仅 audit
     ],
 )
 def test_cli_parser_rejects_invalid_audit_table_combinations(argv):
@@ -337,7 +337,7 @@ def test_audit_table_cli_dispatches_and_prints_report(tmp_path, monkeypatch, cap
                               "Sample ID": "GSM1", "Sampling time": "Day 7"}]
     assert calls["inputs"] == ["GSE1"]
     assert calls["model_name"] == "fake-model"
-    assert calls["language"] == "zh"
+    assert calls["language"] == "en"
     assert calls["paper_briefs"] is None
     assert "report.json" in capsys.readouterr().out
 
