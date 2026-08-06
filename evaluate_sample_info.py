@@ -28,7 +28,7 @@ def parse_args(argv=None) -> argparse.Namespace:
     parser.add_argument("--baseline")
     parser.add_argument("--audit-table")
     parser.add_argument("--paper-briefs")
-    parser.add_argument("--language", choices=("zh", "en"), default="zh")
+    parser.add_argument("--language", choices=("zh", "en"), default="en")
     parser.add_argument("--output-dir", required=True)
     args = parser.parse_args(argv)
     selected = sum(bool(x) for x in (args.input, args.batch, args.e2e, args.audit_table))
@@ -38,8 +38,8 @@ def parse_args(argv=None) -> argparse.Namespace:
     invalid |= bool(args.audit_table and not args.project)
     invalid |= bool(args.audit_table and (args.gse_ids or args.save_baseline or args.baseline))
     invalid |= bool(args.e2e and not args.project)
-    # --language 默认 zh，仅当显式改为非默认语言时才要求配合 --audit-table。
-    invalid |= bool(args.language != "zh" and not args.audit_table)
+    # --language 默认 en，仅当显式改为非默认语言时才要求配合 --audit-table。
+    invalid |= bool(args.language != "en" and not args.audit_table)
     invalid |= bool(args.save_baseline and args.baseline)
     invalid |= bool(args.project and not (args.e2e or args.audit_table))
     invalid |= bool(args.gse_ids and not args.e2e)

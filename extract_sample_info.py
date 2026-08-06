@@ -17,8 +17,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--gse-ids", nargs="+")
     parser.add_argument("--output-dir")
     parser.add_argument("--cache-dir")
-    parser.add_argument("--language", "-l", choices=("zh", "en"), default="zh",
-                        help="output language for model-generated fields (default: zh)")
+    parser.add_argument("--language", "-l", choices=("zh", "en"), default="en",
+                        help="output language for model-generated fields (default: en)")
     parser.add_argument("--no-progress", action="store_true")
     return parser.parse_args()
 
