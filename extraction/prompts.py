@@ -83,7 +83,7 @@ def discovery_prompt(context: dict[str, Any]) -> str:
 - experiment_design：用中文写明研究对象、当前干预臂、采样时间关系和配对方式；可补充来源明确写出的研究目的，不写建库技术、逐个 GSM 清单或机制猜测。
 - assignment_criteria：写明后续将 GSM 归入当前设计所依据的对象、干预臂和时间线索。
 - shared_baseline_criteria：写明哪些明确发生在干预前的 GSM 可作为当前设计的 Baseline；不得把普通对照自动视为 Baseline。
-- status：流程路由字段，必须填写 include、exclude 或 uncertain。include 表示满足当前时序主表准入条件，exclude 表示明确不满足，uncertain 表示证据不足。
+- status：流程路由字段，必须填写 include、exclude 或 uncertain。include 表示时序设计（干预轴上采样阶段 ≥ 2），进入主表且字段完整；exclude 表示非时序/横断面设计（所有组在同一阶段采样），仍进入主表，但 Sampling time、Original response status、Response group、Response group category 与 EMT relevance 标记为「不适用-非时序」；uncertain 表示证据不足，不进入主表。
 - status_reason：status=include 时填写 null；status=exclude 或 uncertain 时填写具体中文原因。
 - emt_relevance：根据来源描述当前设计是否明确研究、诱导、抑制或追踪 EMT/MET 转化。不能仅由转移、侵袭、耐药、单独 TGF-beta 或 MET 基因推断；无法判断时写 unknown: 具体原因。
 输出：{{"gse_summary":"中文","designs":[{{"subject_model_scope":"...","intervention_arm":"...","time_relationship":"...","pairing_description":"...","experiment_design":"中文","assignment_criteria":"...","shared_baseline_criteria":"...","status":"include|exclude|uncertain","status_reason":null或中文原因,"emt_relevance":"..."}}]}}。不要生成 design_key，不返回 GSM 成员。
@@ -179,7 +179,7 @@ Field rules:
 - experiment_design: describe subject/model, current intervention arm, sampling relationship, and pairing in English. Include only source-supported purpose; omit library technology, GSM lists, and mechanistic speculation.
 - assignment_criteria: state the subject, intervention, and timeline clues used to assign GSMs.
 - shared_baseline_criteria: state which explicitly pre-intervention GSMs may serve as Baseline; do not treat an ordinary control as Baseline automatically.
-- status: exactly include, exclude, or uncertain.
+- status: exactly include, exclude, or uncertain. include means a time-course design (at least two sampling stages on one intervention axis) that enters the main table with full fields; exclude means a non-time-course/cross-sectional design (all groups sampled at one stage) that still enters the main table, but Sampling time, Original response status, Response group, Response group category, and EMT relevance are marked "不适用-非时序"; uncertain means insufficient evidence and the design does not enter the main table.
 - status_reason: null for include; a specific English reason for exclude or uncertain.
 - emt_relevance: state whether the source explicitly studies, induces, inhibits, or tracks EMT/MET. Do not infer it from metastasis, invasion, resistance, TGF-beta alone, or MET genes; use `unknown: <specific reason>` when unsupported.
 Output: {{"gse_summary":"...","designs":[{{"subject_model_scope":"...","intervention_arm":"...","time_relationship":"...","pairing_description":"...","experiment_design":"...","assignment_criteria":"...","shared_baseline_criteria":"...","status":"include|exclude|uncertain","status_reason":null or "...","emt_relevance":"..."}}]}}. Do not create design_key or return GSM members.
@@ -264,6 +264,7 @@ JUDGE_RUBRICS: dict[str, dict[str, Any]] = {
         "criteria": (
             "只依据提供的证据判断设计是否真正具有干预时序；检查干预臂拆分、至少两个明确采样阶段、"
             "伪时序排除、EMT 判定和 include/exclude/uncertain 的证据理由。不得使用外部知识补全事实。"
+            "exclude 非时序设计仍进入主表，但其时序/疗效字段应标记为不适用。"
         ),
         "evaluation_steps": (
             "只使用 retrieval_context 中的证据，不用外部知识补全实验事实。",
@@ -324,7 +325,8 @@ JUDGE_RUBRICS_EN: dict[str, dict[str, Any]] = {
             "Judge, using only the supplied evidence, whether the design genuinely has an intervention "
             "timeline; check intervention-arm splitting, at least two explicit sampling stages, exclusion "
             "of pseudo-timelines, EMT determination, and the evidence basis for include/exclude/uncertain. "
-            "Do not supplement facts with outside knowledge."
+            "Do not supplement facts with outside knowledge. "
+            "Exclude non-time-course designs still enter the main table, but their time/response fields should be marked not-applicable. "
         ),
         "evaluation_steps": (
             "Use only the evidence in retrieval_context; do not supplement experimental facts with outside knowledge.",

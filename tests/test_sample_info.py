@@ -427,6 +427,13 @@ def test_prompts_define_field_rules_while_schema_only_checks_structure():
     assert "unknown:" not in discovery_schema + relationship_schema + facts_schema
 
 
+def test_discovery_prompt_explains_exclude_still_enters_main_table():
+    discovery = build_registry().get("discover_experiment_designs")
+    prompt = discovery.prompt_builder({"gse": {}, "gsms": []})
+    assert "exclude 表示非时序/横断面设计" in prompt
+    assert "不适用-非时序" in prompt
+
+
 def test_relationship_prompt_mentions_paper_briefs():
     relationship = build_registry().get("extract_design_relationships")
     prompt = relationship.prompt_builder({
