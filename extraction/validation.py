@@ -59,17 +59,9 @@ def validate_relationships(result: RelationshipResult, gsm_ids: Iterable[str]) -
 
 
 def make_design_id(gse_id: str, design: ExperimentDesignBase, gsm_ids: Iterable[str]) -> str:
-    """根据设计语义和完整成员集合生成可复现的稳定设计 ID。"""
-    # status/status_reason 不参与 ID；成员或设计定义变化时 ID 才应变化。
+    """根据 GSE 与完整成员集合生成长期固定的设计 ID，不依赖模型生成的文本字段。"""
     definition = {
         "gse_id": gse_id,
-        "subject_model_scope": design.subject_model_scope,
-        "intervention_arm": design.intervention_arm,
-        "time_relationship": design.time_relationship,
-        "pairing_description": design.pairing_description,
-        "experiment_design": design.experiment_design,
-        "assignment_criteria": design.assignment_criteria,
-        "shared_baseline_criteria": design.shared_baseline_criteria,
         "members": sorted(set(gsm_ids)),
     }
     payload = json.dumps(definition, ensure_ascii=False, sort_keys=True,

@@ -694,3 +694,36 @@ def test_judge_rubrics_and_artifact_paths_follow_v2_contract(tmp_path):
     judge_path = write_judge_result(result, tmp_path / "out")
     assert ".sample_info_work/v2/judge_results" in judge_path.as_posix()
     assert '.sample_info_work" / "v2" / "task_results"' in Path("extract_sample_info.py").read_text(encoding="utf-8")
+
+
+def test_make_design_id_stable_across_model_text_changes():
+    from extraction.models import ExperimentDesign
+    from extraction.validation import make_design_id
+
+    base = {
+        "subject_model_scope": "A549", "intervention_arm": "Drug A",
+        "time_relationship": "Baseline/24h", "pairing_description": "无配对",
+        "experiment_design": "A549 细胞模型在 Drug A 干预前后采样。",
+        "assignment_criteria": "A549 Drug A baseline/24h",
+        "shared_baseline_criteria": "A549 baseline",
+        "emt_relevance": "No", "status": "include", "status_reason": None,
+    }
+    d1 = ExperimentDesign(**base)
+    d2 = ExperimentDesign(**{**base, "experiment_design": "完全不同的一句话",
+                             "intervention_arm": "另一个表达方式"})
+    assert make_design_id("GSE1", d1, ["GSM1", "GSM2"]) == make_design_id("GSE1", d2, ["GSM1", "GSM2"])
+
+
+def test_make_design_id_changes_with_members_and_gse():
+    from extraction.models import ExperimentDesign
+    from extraction.validation import make_design_id
+
+    design = ExperimentDesign(
+        subject_model_scope="A549", intervention_arm="Drug A",
+        time_relationship="Baseline/24h", pairing_description="无配对",
+        experiment_design="A549 干预前后采样", assignment_criteria="A549",
+        shared_baseline_criteria="baseline", emt_relevance="No",
+        status="include", status_reason=None,
+    )
+    assert make_design_id("GSE1", design, ["GSM1"]) != make_design_id("GSE1", design, ["GSM1", "GSM2"])
+    assert make_design_id("GSE1", design, ["GSM1"]) != make_design_id("GSE2", design, ["GSM1"])
