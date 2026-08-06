@@ -701,3 +701,49 @@ def test_run_cell_audit_end_to_end(tmp_path):
 def test_run_cell_audit_requires_positive_concurrency(tmp_path):
     with pytest.raises(ValueError, match="max_concurrency"):
         run_cell_audit([], _inputs(), FakeAuditLLM(), output_dir=tmp_path, max_concurrency=0)
+
+
+def test_deterministic_nontimecourse_marker_is_pass():
+    from extraction.models import NONTIMECOURSE_MARKER
+    hit = deterministic_cell_verdict("Sampling time", NONTIMECOURSE_MARKER)
+    assert hit is not None
+    assert hit.verdict.verdict == "pass"
+    assert hit.deterministic
+
+
+def test_row_audit_context_reflects_nontimecourse_status():
+    context = row_audit_context(_row(**{"Experiment design type": "非时序"}), _inputs())
+    assert context["design_context"]["status"] == "exclude"
+    assert context["relationship_evidence"]["design_context"]["status"] == "exclude"
+
+
+def test_row_audit_nontimecourse_marker_cells_pass_without_llm():
+    row = _row(**{"Experiment design type": "非时序"})
+    marker = "不适用-非时序"
+    row["Sampling time"] = marker
+    row["Original response status"] = marker
+    row["Response group"] = marker
+    row["Response group category"] = marker
+    expected_llm = [c for c in ROW_EVALUATED_COLUMNS
+                    if c not in ("Sampling time", "Original response status",
+                                 "Response group", "Response group category")]
+    llm = FakeAuditLLM(cells=[[_pass_verdict(c) for c in expected_llm]])
+    audit = run_row_audit(row, _inputs(), llm)
+    assert audit.status == "pass"
+    assert audit.missing_cells == []
+    marker_cells = [c for c in audit.cells if c.verdict.cell in (
+        "Sampling time", "Original response status", "Response group",
+        "Response group category")]
+    assert marker_cells
+    assert all(c.deterministic and c.verdict.verdict == "pass" for c in marker_cells)
+
+
+def test_design_audit_nontimecourse_emt_marker_is_pass():
+    from extraction.models import NONTIMECOURSE_MARKER
+    rows = [_row(**{"Experiment design type": "非时序",
+                    "EMT relevance": NONTIMECOURSE_MARKER})]
+    llm = FakeAuditLLM(cells=[[_pass_verdict("Experiment design")]])
+    audit = run_design_audit("GSE1", "GSE1_D1", rows, _inputs(), llm)
+    assert audit.status == "pass"
+    emt = next(c for c in audit.cells if c.verdict.cell == "EMT relevance")
+    assert emt.deterministic and emt.verdict.verdict == "pass"

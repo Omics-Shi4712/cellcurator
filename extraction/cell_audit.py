@@ -12,7 +12,7 @@ from typing import Any, Literal, Sequence
 
 from pydantic import BaseModel
 
-from extraction.models import SAMPLE_INFO_COLUMNS, SAMPLE_INFO_NARROW_COLUMNS
+from extraction.models import SAMPLE_INFO_COLUMNS, SAMPLE_INFO_NARROW_COLUMNS, NONTIMECOURSE_MARKER
 
 from .deepeval_judge import _unknown_without_reason
 from .inputs import ExtractionInputs
@@ -91,6 +91,12 @@ def _evidence_source(column: str) -> Literal["gsm_facts", "design_relationship",
 
 def deterministic_cell_verdict(column: str, value: str) -> AuditedCell | None:
     """对单格应用确定性兜底：空串或裸 unknown（无非空原因）→ 直接 flag；否则 None 交给 LLM。"""
+    if value == NONTIMECOURSE_MARKER:
+        return AuditedCell(CellVerdict(
+            cell=column, verdict="pass",
+            evidence_source=_evidence_source(column),
+            reason="非时序设计下该时序/疗效字段标记为不适用",
+        ), deterministic=True)
     if not value.strip():
         return AuditedCell(CellVerdict(
             cell=column,
@@ -110,6 +116,11 @@ def deterministic_cell_verdict(column: str, value: str) -> AuditedCell | None:
     return None
 
 
+def _design_status(row: dict[str, str]) -> str:
+    """按行内 Experiment design type 列推导设计状态；缺省按时序 include。"""
+    return "exclude" if row.get("Experiment design type") == "非时序" else "include"
+
+
 def row_audit_context(row: dict[str, str], inputs: ExtractionInputs, *,
                       paper_briefs: Sequence[dict[str, str]] | None = None) -> dict[str, Any]:
     """构造行级逐格评审的完整证据切片与候选值（每格知道自己属于哪一片）。"""
@@ -125,12 +136,12 @@ def row_audit_context(row: dict[str, str], inputs: ExtractionInputs, *,
         "design_context": {
             "gse_context": gse_context(gse, inputs.gse_cache[gse]),
             "experiment_design": row.get("Experiment design", ""),
-            "status": "include",
+            "status": _design_status(row),
         },
         "facts_evidence": card(gsm, metadata, FACT_FIELDS),
         "relationship_evidence": {
             "gsm_card": card(gsm, metadata, DESIGN_FIELDS),
-            "design_context": {"experiment_design": row.get("Experiment design", ""), "status": "include"},
+            "design_context": {"experiment_design": row.get("Experiment design", ""), "status": _design_status(row)},
             "paper_briefs": [dict(item) for item in (paper_briefs or [])],
         },
         "candidate_values": {column: row.get(column, "") for column in ROW_EVALUATED_COLUMNS},
@@ -148,7 +159,7 @@ def design_audit_context(gse: str, design_id: str, design_rows: Sequence[dict[st
         "design_identity": {"Source dataset": gse, "Experiment design ID": design_id},
         "design_context": {
             "gse_context": gse_context(gse, inputs.gse_cache[gse]),
-            "status": "include",
+            "status": "exclude" if first.get("Experiment design type") == "非时序" else "include",
         },
         "member_gsms": [card(gsm, inputs.gsm_cache[gsm]) for gsm in members],
         "candidate_values": {column: first.get(column, "") for column in DESIGN_LEVEL_COLUMNS},
