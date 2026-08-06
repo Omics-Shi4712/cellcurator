@@ -34,7 +34,7 @@ TEST_EXECUTION = ExecutionSettings(max_concurrency=2, max_attempts=2, retry_dela
 
 EXPECTED_SAMPLE_INFO_COLUMNS = [
     "scCT-DB dataset ID", "Experiment design ID", "Sample ID", "Patient ID",
-    "Source dataset", "Experiment design",
+    "Source dataset", "Experiment design", "Experiment design type",
     "Therapeutic regimen recorded in the data source", "Therapeutic regimen",
     "Therapeutic regimen ID", "Additional information about the therapeutic regimen",
     "Drug type", "Administration dosage",
@@ -58,7 +58,7 @@ EXPECTED_SAMPLE_INFO_NARROW_COLUMNS = [
     "Administration dosage", "Cancer subtype", "DOID of cancer subtype",
     "Pediatric oncology", "Sampling location category", "Sampling cell",
     "Cell sorting", "Original response status", "Response group",
-    "Response group category",
+    "Response group category", "Experiment design type",
 ]
 
 
@@ -280,14 +280,39 @@ def test_gse_report_renders_paper_warnings(tmp_path):
     assert "论文 123 摘要缺失" in report
 
 
-def test_merge_never_writes_excluded_or_uncertain_designs(tmp_path):
+def test_merge_admits_exclude_but_never_uncertain_designs(tmp_path):
     inputs = load_extraction_inputs(write_cache(tmp_path), ["GSE1"])
     designs = [
-        DesignResult({"status": "exclude"}, ["GSM1"]),
+        DesignResult({"status": "exclude", "experiment_design": "横断面设计",
+                      "design_id": "GSE1_D_aaa11111", "emt_relevance": "No"}, ["GSM1"]),
         DesignResult({"status": "uncertain"}, ["GSM2"]),
     ]
+    rows = merge_rows(inputs, {"GSE1": GSEResult("GSE1", designs=designs)}, {})
+    assert [r["Sample ID"] for r in rows] == ["GSM1"]
+    assert rows[0]["Experiment design type"] == "非时序"
+    for column in (
+        "Sampling time", "Original response status",
+        "Response group", "Response group category", "EMT relevance",
+    ):
+        assert rows[0][column] == "不适用-非时序"
 
-    assert merge_rows(inputs, {"GSE1": GSEResult("GSE1", designs=designs)}, {}) == []
+
+def test_merge_include_design_gets_timecourse_tag(tmp_path):
+    inputs = load_extraction_inputs(write_cache(tmp_path), ["GSE1"])
+    design = DesignResult({"status": "include", "experiment_design": "时序设计",
+                           "design_id": "GSE1_D_bbb22222", "emt_relevance": "No"}, ["GSM1"])
+    rows = merge_rows(inputs, {"GSE1": GSEResult("GSE1", designs=[design])}, {})
+    assert rows[0]["Experiment design type"] == "时序"
+    assert rows[0]["Sampling time"].startswith("unknown:")  # include 设计不覆盖
+
+
+def test_nontimecourse_constants_are_reserved():
+    from extraction.models import NONTIMECOURSE_BLANKED_COLUMNS, NONTIMECOURSE_MARKER
+    assert NONTIMECOURSE_MARKER == "不适用-非时序"
+    assert set(NONTIMECOURSE_BLANKED_COLUMNS) == {
+        "Sampling time", "Original response status",
+        "Response group", "Response group category", "EMT relevance",
+    }
 
 
 def test_merge_keeps_include_members_when_relationships_and_facts_fail(tmp_path):

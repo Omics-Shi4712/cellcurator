@@ -19,6 +19,7 @@ from .inputs import ExtractionInputs
 from .models import (
     AssignmentResult, DesignDiscoveryResult, DesignSummaryBatch,
     ExperimentDesign, GSMFacts, PaperBrief, RelationshipResult,
+    NONTIMECOURSE_BLANKED_COLUMNS, NONTIMECOURSE_MARKER,
     SAMPLE_INFO_COLUMNS, SAMPLE_INFO_NARROW_COLUMNS,
 )
 from .prompts import (
@@ -528,9 +529,11 @@ def merge_rows(inputs: ExtractionInputs, gse_results: dict[str, GSEResult], fact
     rows = []
     for gse_id, result in gse_results.items():
         for item in result.designs:
-            # exclude/uncertain 只进入 GSE 简报；最终主表只接收明确 include 的设计。
-            if item.design.get("status") != "include":
+            status = item.design.get("status")
+            # include 时序设计与 exclude 非时序设计进入主表；uncertain 只进 GSE 简报。
+            if status not in ("include", "exclude"):
                 continue
+            design_type = "时序" if status == "include" else "非时序"
             for gsm_id in item.members:
                 # Stage 1 已纳入设计的 GSM 必须保留；单个任务失败或字段未知时使用 unknown 占位。
                 fact_value = facts.get(gsm_id)
@@ -546,6 +549,7 @@ def merge_rows(inputs: ExtractionInputs, gse_results: dict[str, GSEResult], fact
                     **relation,
                     "Source dataset": gse_id,
                     "Experiment design": item.design["experiment_design"],
+                    "Experiment design type": design_type,
                     "Therapeutic regimen ID": "",
                     "DOID of cancer subtype": "",
                     "Pediatric oncology": "",
@@ -556,6 +560,10 @@ def merge_rows(inputs: ExtractionInputs, gse_results: dict[str, GSEResult], fact
                     "Species": species,
                     "EMT relevance": item.design["emt_relevance"],
                 }
+                # 非时序设计下时序强相关字段标记为不适用，其余列照常抽取。
+                if status == "exclude":
+                    for column in NONTIMECOURSE_BLANKED_COLUMNS:
+                        row[column] = NONTIMECOURSE_MARKER
                 rows.append({key: str(row[key]).strip() for key in SAMPLE_INFO_COLUMNS})
     # 同一 GSM 可属于多个共享 Baseline 设计，因此唯一键必须包含 Experiment design ID。
     keys = [(r["Source dataset"], r["Experiment design ID"], r["Sample ID"]) for r in rows]
