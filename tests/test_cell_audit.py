@@ -64,7 +64,7 @@ def test_write_narrow_quality_table_cuts_interleaved_table(tmp_path):
     data["Sample ID"] = "GSM1"
     quality = {column: "" for column in SAMPLE_INFO_COLUMNS}
     quality["Sample ID"] = "QUALITY"
-    quality["Sampling time"] = "FLAG[unsupported] 原因含 | 符号（证据来源：gsm_facts）"
+    quality["Sampling time"] = "❌ [unsupported] 原因含 | 符号（证据来源：gsm_facts）"
     with source.open("w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=SAMPLE_INFO_COLUMNS)
         writer.writeheader()
@@ -79,7 +79,7 @@ def test_write_narrow_quality_table_cuts_interleaved_table(tmp_path):
     assert len(rows) == 3
     assert rows[1][0] == "GSM1"
     assert rows[2][0] == "QUALITY"
-    assert "FLAG[unsupported]" in rows[2][9]
+    assert "❌ [unsupported]" in rows[2][9]
     assert "gsm_facts" in rows[2][9]
     assert not list(tmp_path.glob("*.md"))
 
@@ -583,9 +583,9 @@ def test_write_quality_table_interleaves_data_and_quality_rows(tmp_path):
     assert output_rows[0]["Sample ID"] == "GSM1"
     assert output_rows[1]["Sample ID"] == "QUALITY"
     assert output_rows[2]["Sample ID"] == "GSM2"
-    assert "FLAG[should_be_unknown] 未记录分选却写 No sorting（证据来源：gsm_facts）" == output_rows[1]["Sampling time"]
-    assert output_rows[1]["Patient ID"] == "PASS"
-    assert output_rows[3]["Sampling time"] == "UNCERTAIN 连接失败"
+    assert "❌ [should_be_unknown] 未记录分选却写 No sorting（证据来源：gsm_facts）" == output_rows[1]["Sampling time"]
+    assert output_rows[1]["Patient ID"] == "✅"
+    assert output_rows[3]["Sampling time"] == "⚠️ 连接失败"
     assert not (tmp_path / CELL_AUDIT_SUBDIR / "table_with_quality.md").exists()
 
 
@@ -597,8 +597,8 @@ def test_write_quality_table_keeps_cell_verdict_when_audit_has_error(tmp_path):
     csv_path = write_quality_table(rows, audits, [], tmp_path)
     with csv_path.open(newline="", encoding="utf-8-sig") as handle:
         quality = list(csv.DictReader(handle))[1]
-    assert quality["Sampling time"] == "FLAG[should_be_unknown] 未记录分选却写 No sorting（证据来源：gsm_facts）"
-    assert quality["Patient ID"] == "UNCERTAIN 整体请求失败"
+    assert quality["Sampling time"] == "❌ [should_be_unknown] 未记录分选却写 No sorting（证据来源：gsm_facts）"
+    assert quality["Patient ID"] == "⚠️ 整体请求失败"
 
 
 def test_write_outputs_marks_deterministic_flag_cells(tmp_path):
@@ -690,7 +690,7 @@ def test_run_cell_audit_end_to_end(tmp_path):
     quality = narrowed[2]
     assert quality[0] == "QUALITY"
     sampling_time_index = SAMPLE_INFO_NARROW_COLUMNS.index("Sampling time")
-    assert "FLAG[should_be_unknown]" in quality[sampling_time_index]
+    assert "❌ [should_be_unknown]" in quality[sampling_time_index]
     assert "gsm_facts" in quality[sampling_time_index]
     assert not (tmp_path / "sample_info_narrow_with_quality.md").exists()
     assert not (tmp_path / CELL_AUDIT_SUBDIR / "table_with_quality.md").exists()

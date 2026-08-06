@@ -532,15 +532,15 @@ def write_cell_audit_outputs(row_audits: Sequence[RowAudit], design_audits: Sequ
 
 
 def _verdict_mark(cell: AuditedCell | None) -> str:
-    """把单格 verdict 渲染成不含 emoji 的质量标记，并保留 flag 原因和证据来源。"""
+    """把单格 verdict 渲染成表情符质量标记，并保留 flag 原因和证据来源。"""
     if cell is None:
-        return "UNCERTAIN 评测结果缺失"
+        return "⚠️ 评测结果缺失"
     if cell.verdict.verdict == "pass":
-        return "PASS"
+        return "✅"
     issue = cell.verdict.issue.value if cell.verdict.issue else "flag"
     reason = cell.verdict.reason or "未提供原因"
     evidence_source = getattr(cell.verdict, "evidence_source", None) or "unknown"
-    return f"FLAG[{issue}] {reason}（证据来源：{evidence_source}）"
+    return f"❌ [{issue}] {reason}（证据来源：{evidence_source}）"
 
 
 def write_quality_table(rows: Sequence[dict[str, str]], row_audits: Sequence[RowAudit],
@@ -548,8 +548,8 @@ def write_quality_table(rows: Sequence[dict[str, str]], row_audits: Sequence[Row
                         language: str = "zh") -> Path:
     """把主表数据行与逐格质量行交错落盘成 CSV，返回 CSV 路径。
 
-    每个数据行正下方紧跟一行质量行：评估列显示 PASS、FLAG[issue] 原因及证据来源，
-    缺失或失败时显示 UNCERTAIN 及原因；Sample ID 显示 QUALITY，非评估列留空。
+    每个数据行正下方紧跟一行质量行：评估列用表情符标记（✅ 通过、❌ 问题、⚠️ 待确认），
+    问题标记保留 issue 类型、原因及证据来源；Sample ID 显示 QUALITY，非评估列留空。
     """
     base = Path(output_dir) / CELL_AUDIT_SUBDIR
     base.mkdir(parents=True, exist_ok=True)
@@ -558,10 +558,10 @@ def write_quality_table(rows: Sequence[dict[str, str]], row_audits: Sequence[Row
 
     def cell_mark(audit: RowAudit | DesignAudit | None, column: str) -> str:
         if audit is None:
-            return "UNCERTAIN 评测结果缺失"
+            return "⚠️ 评测结果缺失"
         cell = next((c for c in audit.cells if c.verdict.cell == column), None)
         if cell is None and audit.status == "uncertain" and audit.error:
-            return f"UNCERTAIN {audit.error}"
+            return f"⚠️ {audit.error}"
         return _verdict_mark(cell)
 
     def quality_row(row: dict[str, str]) -> dict[str, str]:
