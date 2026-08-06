@@ -387,7 +387,7 @@ def run_gse(gse_id: str, inputs: ExtractionInputs, runner: StructuredTaskRunner,
                     unassigned[gsm_card["gsm_id"]] = f"GSM分配批次失败：{exc}"
                 out.errors.append(f"GSM分配批次 {index} 失败：{exc}")
         out.unassigned = [{"gsm_id": gsm, "reason": reason} for gsm, reason in sorted(unassigned.items())]
-        # Stage 1C：只为 include 且拥有成员的设计抽取跨样本关系字段。
+        # Stage 1C：为 include 与 exclude 且拥有成员的设计抽取跨样本关系字段。
         for design in designs:
             ids = sorted(members[design["design_key"]])
             design_model = DESIGN_ADAPTER.validate_python({
@@ -395,7 +395,7 @@ def run_gse(gse_id: str, inputs: ExtractionInputs, runner: StructuredTaskRunner,
             })
             # 设计 ID 在完整成员确定后生成，后续 Stage 2 成败不得改变它。
             design_id = make_design_id(gse_id, design_model, ids)
-            if design["status"] != "include":
+            if design["status"] == "uncertain":
                 out.designs.append(DesignResult({**design, "design_id": design_id}, ids))
                 continue
             if not ids:

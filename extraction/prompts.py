@@ -104,11 +104,11 @@ def assignment_prompt(context: dict[str, Any]) -> str:
 
 
 def relationship_prompt(context: dict[str, Any]) -> str:
-    """结合当前 include 设计联合抽取一批 GSM 的关系字段。"""
+    """结合当前设计（时序 include 或非时序 exclude）联合抽取一批 GSM 的关系字段。"""
     briefs = context.get("paper_briefs") or []
     briefs_text = "\n".join(f"- {item['paper_id']}：{item['brief']}" for item in briefs) or "无"
     return f"""{COMMON}
-任务：结合当前 include 设计，为当前批次 GSM 联合抽取关系字段，每个输入 GSM 必须正好返回一条记录。当前 GSM 是首选证据，其自身元数据优先用于判断直接事实；设计上下文只用于解释设计阶段已经确认适用于当前样本的对象、组别和时间关系。
+任务：结合当前设计（时序 include 或非时序 exclude），为当前批次 GSM 联合抽取关系字段，每个输入 GSM 必须正好返回一条记录。当前 GSM 是首选证据，其自身元数据优先用于判断直接事实；设计上下文只用于解释设计阶段已经确认适用于当前样本的对象、组别和时间关系。
 论文简报：本任务附带当前数据集关联论文的压缩简报，仅提供队列级背景：
 {briefs_text}
 使用边界：
@@ -203,7 +203,7 @@ def relationship_prompt_en(context: dict[str, Any]) -> str:
     briefs = context.get("paper_briefs") or []
     briefs_text = "\n".join(f"- {item['paper_id']}: {item['brief']}" for item in briefs) or "none"
     return f"""{COMMON_EN}
-Task: using the current include design, jointly extract relationship fields for the current GSM batch. Return exactly one record per input GSM. The current GSM is the primary evidence; its metadata has priority for direct facts. Use design context only to explain subject, group, and timeline already established for this sample.
+Task: using the current design (time-course include or non-time-course exclude), jointly extract relationship fields for the current GSM batch. Return exactly one record per input GSM. The current GSM is the primary evidence; its metadata has priority for direct facts. Use design context only to explain subject, group, and timeline already established for this sample.
 Paper brief: the compressed brief of papers linked to this dataset is provided as cohort-level background:
 {briefs_text}
 Usage boundaries:

@@ -102,6 +102,34 @@ class FakeModel:
         raise AssertionError(schema)
 
 
+class ExcludeFakeModel(FakeModel):
+    def response(self, schema, prompt):
+        if schema.__name__ == "DesignDiscoveryResult":
+            return {"gse_summary": "横断面单时间点比较", "designs": [{
+                "subject_model_scope": "A549", "intervention_arm": "Drug A",
+                "time_relationship": "单时间点，无干预前后", "pairing_description": "无配对",
+                "experiment_design": "A549 细胞模型单时间点横断面比较。",
+                "assignment_criteria": "A549 横断面", "shared_baseline_criteria": "无基线",
+                "status": "exclude", "status_reason": "所有组在同一阶段采样",
+                "emt_relevance": "No"}]}
+        return super().response(schema, prompt)
+
+
+def test_run_gse_runs_relationship_for_exclude_design(tmp_path):
+    cache = write_cache(tmp_path)
+    inputs = load_extraction_inputs(cache, ["GSE1"])
+    model = ExcludeFakeModel()
+    runner = StructuredTaskRunner(model, tmp_path / "work", TEST_EXECUTION, {"model": "fake"})
+    result = build_graph(inputs, runner, build_registry()).invoke({})
+    relation_prompts = [prompt for name, prompt in model.calls if name == "RelationshipResult"]
+    assert relation_prompts, "exclude 设计也应执行关系字段任务"
+    rows = result["rows"]
+    assert len(rows) == 2
+    assert rows[0]["Experiment design type"] == "非时序"
+    assert rows[0]["Patient ID"] == "A549"           # 关系字段照常抽取
+    assert rows[0]["Sampling time"] == "不适用-非时序"
+
+
 class FakeJudgeEvaluator:
     """Minimal evaluator fake that preserves the DeepEval adapter boundary."""
 
