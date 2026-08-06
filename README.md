@@ -1,6 +1,6 @@
 # CellCurator scCT
 
-CellCurator scCT 用于整理 GEO/PubMed 单细胞数据，包含元数据查询、scCT-DB 样本信息抽取和表达矩阵转换三部分。当前样本信息流程基于 LangChain/LangGraph，输出与 scCT-DB 对齐的 35 列样本级表格。
+CellCurator scCT 用于整理 GEO/PubMed 单细胞数据，包含元数据查询、scCT-DB 样本信息抽取和表达矩阵转换三部分。当前样本信息流程基于 LangChain/LangGraph，输出与 scCT-DB 对齐的 36 列样本级表格（含 `Experiment design type` 标签列）。
 
 ## 环境准备
 
@@ -113,9 +113,9 @@ output/
 1. 按实际叶子 GSE 识别实验设计，并分配官方 GSM。
 2. 结合实验设计，按最多 10 个 GSM 的小批次联合抽取 Patient ID、治疗、癌种和疗效等关系字段。
 3. 只基于当前 GSM 抽取采样、细胞、Technology、Age 和 Sequencing method。
-4. 补充 Platform、Species、PMID 等确定性字段并合并为 35 列主表。
+4. 补充 Platform、Species、PMID 等确定性字段并合并为 36 列主表。
 
-模型字段证据不足时使用 `unknown: <具体原因>`。仅用于兼容 scCT-DB、当前版本明确不抽取或映射的字段保留空字符串。详细契约见 [sample_info_v2_design.md](docs/sample_info_v2_design.md) 和 [sample_info_v2_field_spec.md](docs/sample_info_v2_field_spec.md)。
+模型字段证据不足时使用 `unknown: <具体原因>`。仅用于兼容 scCT-DB、当前版本明确不抽取或映射的字段保留空字符串。非时序（exclude）设计同样进入主表，其 `Sampling time`、`Original response status`、`Response group`、`Response group category`、`EMT relevance` 5 列统一填 `不适用-非时序`，其余列照常抽取；`Experiment design type` 为确定性标签列（时序 / 非时序），不进入模型任务。详细契约见 [sample_info_v2_design.md](docs/sample_info_v2_design.md) 和 [sample_info_v2_field_spec.md](docs/sample_info_v2_field_spec.md)。
 
 ## 3. 运行本地 DeepEval Judge 与回归
 
@@ -170,17 +170,17 @@ uv run python evaluate_sample_info.py \
 
 ```text
 output/
-├── sample_info_narrow_with_quality.csv       # 28 列窄表数据行 + 质量行交错
+├── sample_info_narrow_with_quality.csv       # 29 列窄表数据行 + 质量行交错
 └── .sample_info_work/v2/cell_audit/
     ├── report.json                           # 行级、设计级 flag 格与 uncertain 行
-    ├── table_with_quality.csv                # 35 列主表数据行 + 质量行交错
+    ├── table_with_quality.csv                # 36 列主表数据行 + 质量行交错
     ├── rows/<GSE>/<设计ID>/<GSM>.json
     └── designs/<GSE>/<设计ID>.json
 ```
 
 cell audit 只读主表与缓存，不写正式 `sample_info.csv`、不改主表。每行 22 个模型抽取列逐格判定；某格证据缺失或 LLM 失败时整行标记 `uncertain` 待人工看，绝不静默当作通过。行级审计并发受 `LLM_MAX_CONCURRENCY` 控制，网关抖动时建议调低（如 4）。
 
-两个质量 CSV 都把每个数据行与其 `QUALITY` 行交错排列，按列对齐查看。评估列使用 `PASS` 表示通过，`FLAG[issue] <原因>（证据来源：<source>）` 表示问题及依据，`UNCERTAIN <原因>` 表示评测缺失或失败；非评估列留空，设计级 2 列显示所属设计的判定。窄表质量 CSV 由完整 35 列质量表裁切得到。
+两个质量 CSV 都把每个数据行与其 `QUALITY` 行交错排列，按列对齐查看。评估列使用 `PASS` 表示通过，`FLAG[issue] <原因>（证据来源：<source>）` 表示问题及依据，`UNCERTAIN <原因>` 表示评测缺失或失败；非评估列留空，设计级 2 列显示所属设计的判定。窄表质量 CSV 由完整 36 列质量表裁切得到。
 
 ## 4. 转换表达矩阵
 

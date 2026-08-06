@@ -70,7 +70,7 @@ flowchart LR
     B --> C[设计内 GSM 归组 抽取干预与疾病关系]
     C --> D[Stage 2 抽取单 GSM 样本字段]
     D --> E[确定性合并]
-    E --> F[35 列 scCT-DB 对齐样本表]"""
+    E --> F[36 列 scCT-DB 对齐样本表]"""
 
 
 def sec1():
@@ -82,7 +82,7 @@ def sec1():
 </whiteboard>
 <h2>当前状态</h2>
 <callout emoji="📌">
-<p><b>当前版本：</b>v2（35 列）　<b>最近评审：</b>2026-07-30　<b>数据规模：</b>5 GSE / 主表 14 行</p>
+<p><b>当前版本：</b>v2.1（36 列）　<b>最近评审：</b>2026-07-30　<b>数据规模：</b>5 GSE / 主表 14 行</p>
 <p><b>待办：</b>4 条新增需求（Experiment design ID 长期固定 / Sampling location category 定义待定 / Sampling location 以原文为准 / 第二阶段抽取改通用性）</p>
 <p><b>规范权威来源：</b>仓库 <code>docs/sample_info_v2_field_spec.md</code>（已同步实现）</p>
 </callout>
@@ -98,6 +98,7 @@ def sec2():
 <tbody>
 <tr><td>v1</td><td>~07-29</td><td>首版小批量抽取</td><td>25</td><td>4 GSE / 11 行</td><td>已评审，多数意见 v2 吸收</td></tr>
 <tr><td>v2</td><td>07-30</td><td>35 列字段对齐、批次抽取、降低误判、支持中英文</td><td>35</td><td>5 GSE / 14 行</td><td>已评审，4 条新增需求待定</td></tr>
+<tr><td>v2.1</td><td>08-05</td><td>非时序设计纳入 + 标签列</td><td>36</td><td>5 GSE / 14 行</td><td>已实施</td></tr>
 <tr><td>v3</td><td>—</td><td>预留</td><td>—</td><td>—</td><td>—</td></tr>
 </tbody>
 </table>
@@ -172,8 +173,8 @@ def sec4():
     table = csv_to_table(FIELD_CSV, has_header=False)
     return """<h1>四、现行规范（v2）</h1>
 <p>相关历史文档：<cite type="doc" doc-id="{0}"></cite></p>
-<p>权威来源：仓库 <code>docs/sample_info_v2_field_spec.md</code>（已同步到当前实现，2026-07-30 更新）。主文档不重复维护规范，以仓库为准。</p>
-<h2>35 列字段顺序</h2>
+<p>权威来源：仓库 <code>docs/sample_info_v2_field_spec.md</code>（已同步到当前实现，2026-08-06 更新）。主文档不重复维护规范，以仓库为准。</p>
+<h2>36 列字段顺序</h2>
 {table}
 <h2>全局规则要点</h2>
 <ul>
@@ -181,6 +182,8 @@ def sec4():
 <li>证据不足时填写 <code>unknown: 具体中文原因</code>，不写空/unknown/N/A</li>
 <li>固定空列：scCT-DB dataset ID、Therapeutic regimen ID、DOID of cancer subtype、Pediatric oncology</li>
 <li>Platform 确定性生成：platform_id + ": " + instrument_model</li>
+<li>Experiment design type 确定性生成：include→时序、exclude→非时序</li>
+<li>非时序（exclude）设计下，Sampling time、Original response status、Response group、Response group category、EMT relevance 5 列统一填 <code>不适用-非时序</code></li>
 </ul>
 """.format(DOC_FIELD_DEF, table=table)
 

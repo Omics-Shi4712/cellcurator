@@ -1,12 +1,12 @@
 # sample_info Prompt 字段规范 v2
 
 > 状态：已同步到当前实现  
-> 更新时间：2026-07-30  
+> 更新时间：2026-08-06  
 > 依据：`sample_info_v2_design.md` 与当前 `extraction/` 实现
 
 ## 1. 目标与边界
 
-当前流程在既有分阶段抽取架构上输出一张样本级宽表。正式契约包含 scCT-DB 的 29 个字段和项目新增的 6 个字段，共 35 列。
+当前流程在既有分阶段抽取架构上输出一张样本级宽表。正式契约包含 scCT-DB 的 29 个字段和项目新增的 7 个字段，共 36 列。
 
 模型负责需要语义判断的字段，规则集中维护在 `extraction/prompts.py`。外围代码只负责 JSON 结构、必需字段、基础类型、输入输出对应关系、确定性字段和最终合并，不增加业务枚举、术语词典、时间解析器或语义分类器。
 
@@ -30,35 +30,36 @@
 | 4 | `Patient ID` | 关系任务；语义覆盖患者、动物、细胞系、克隆和其他实验单位 |
 | 5 | `Source dataset` | 当前实际 GSE accession |
 | 6 | `Experiment design` | 设计发现任务生成 |
-| 7 | `Therapeutic regimen recorded in the data source` | 关系任务保留来源原始表达 |
-| 8 | `Therapeutic regimen` | 关系任务按来源证据规范表达 |
-| 9 | `Therapeutic regimen ID` | 固定空列 |
-| 10 | `Additional information about the therapeutic regimen` | 关系任务 |
-| 11 | `Drug type` | 关系任务；保留广义干预类型语义 |
-| 12 | `Administration dosage` | 关系任务 |
-| 13 | `Cancer subtype recorded in the data source` | 关系任务保留来源原始表达 |
-| 14 | `Cancer subtype` | 关系任务按来源证据规范表达 |
-| 15 | `DOID of cancer subtype` | 固定空列 |
-| 16 | `Primary or Metastatic` | 关系任务 |
-| 17 | `Pediatric oncology` | 固定空列，不根据 Age 推断 |
-| 18 | `Additional information about the cancer` | 关系任务 |
-| 19 | `Sampling time` | 单 GSM 任务 |
-| 20 | `Sampling location` | 单 GSM 任务 |
-| 21 | `Sampling location category` | 单 GSM 任务 |
-| 22 | `Sampling cell` | 单 GSM 任务 |
-| 23 | `Cell sorting` | 单 GSM 任务 |
-| 24 | `Number of cells in the sample` | 单 GSM 任务 |
-| 25 | `Original response status` | 关系任务保留来源标签 |
-| 26 | `Response group` | 关系任务按来源标签归纳 |
-| 27 | `Response group category` | 关系任务，仅在来源明确支持时归纳 |
-| 28 | `Source` | GEO 数据固定为 `GEO` |
-| 29 | `Reference(Pubmed ID)` | GEO 官方关联或已有可靠映射中的 PMID |
-| 30 | `Technology` | 单 GSM 任务按 Prompt 规范表达 |
-| 31 | `Platform` | 当前 GSM 的 platform ID 与 instrument model 确定性生成 |
-| 32 | `Species` | 当前 GSM organism 元数据 |
-| 33 | `Age` | 单 GSM 任务 |
-| 34 | `Sequencing method` | 单 GSM 任务 |
-| 35 | `EMT relevance` | 设计发现任务生成 |
+| 7 | `Experiment design type` | 确定性生成；include→`时序`，exclude→`非时序` |
+| 8 | `Therapeutic regimen recorded in the data source` | 关系任务保留来源原始表达 |
+| 9 | `Therapeutic regimen` | 关系任务按来源证据规范表达 |
+| 10 | `Therapeutic regimen ID` | 固定空列 |
+| 11 | `Additional information about the therapeutic regimen` | 关系任务 |
+| 12 | `Drug type` | 关系任务；保留广义干预类型语义 |
+| 13 | `Administration dosage` | 关系任务 |
+| 14 | `Cancer subtype recorded in the data source` | 关系任务保留来源原始表达 |
+| 15 | `Cancer subtype` | 关系任务按来源证据规范表达 |
+| 16 | `DOID of cancer subtype` | 固定空列 |
+| 17 | `Primary or Metastatic` | 关系任务 |
+| 18 | `Pediatric oncology` | 固定空列，不根据 Age 推断 |
+| 19 | `Additional information about the cancer` | 关系任务 |
+| 20 | `Sampling time` | 单 GSM 任务 |
+| 21 | `Sampling location` | 单 GSM 任务 |
+| 22 | `Sampling location category` | 单 GSM 任务 |
+| 23 | `Sampling cell` | 单 GSM 任务 |
+| 24 | `Cell sorting` | 单 GSM 任务 |
+| 25 | `Number of cells in the sample` | 单 GSM 任务 |
+| 26 | `Original response status` | 关系任务保留来源标签 |
+| 27 | `Response group` | 关系任务按来源标签归纳 |
+| 28 | `Response group category` | 关系任务，仅在来源明确支持时归纳 |
+| 29 | `Source` | GEO 数据固定为 `GEO` |
+| 30 | `Reference(Pubmed ID)` | GEO 官方关联或已有可靠映射中的 PMID |
+| 31 | `Technology` | 单 GSM 任务按 Prompt 规范表达 |
+| 32 | `Platform` | 当前 GSM 的 platform ID 与 instrument model 确定性生成 |
+| 33 | `Species` | 当前 GSM organism 元数据 |
+| 34 | `Age` | 单 GSM 任务 |
+| 35 | `Sequencing method` | 单 GSM 任务 |
+| 36 | `EMT relevance` | 设计发现任务生成 |
 
 ## 4. 设计关系字段任务
 
@@ -133,6 +134,8 @@ platform_id + ": " + instrument_model
 
 当前固定空列为 `scCT-DB dataset ID`、`Therapeutic regimen ID`、`DOID of cancer subtype`、`Pediatric oncology`。这些字段当前不尝试模型抽取或本体映射。
 
+`Experiment design type`（第 7 列）为确定性标签列：由合并阶段根据设计 status 推导，include→`时序`、exclude→`非时序`，不进模型任务。
+
 ## 7. 校验范围
 
 保留以下检查：
@@ -144,3 +147,5 @@ platform_id + ": " + instrument_model
 - 模型多返回的未声明字段被忽略。
 
 不增加 Technology 受控词表、Sampling time 格式校验、Sampling location category 枚举、疗效枚举、unknown 文本正则、癌种或治疗方案语义校验。Prompt、输出 Schema 和模型配置会参与任务缓存 hash；v2 运行产物写入 `.sample_info_work/v2/`，不会复用 v1 JSON 契约。
+
+非时序（exclude）设计：`Sampling time`、`Original response status`、`Response group`、`Response group category`、`EMT relevance` 5 列统一填 `不适用-非时序`，其余列照常抽取。

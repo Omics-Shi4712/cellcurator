@@ -1,0 +1,262 @@
+<h1>小结：当前表能否存放非时序实验设计内容</h1>
+<p>此前主表对设计准入设了门槛：只有「同一干预轴上可被 GSM 证明的采样阶段 ≥ 2」的时序（干预前后 / 多时间点）设计才能进入主表；单时间点横断面等非时序设计被排除。根因是这张表对齐 scCT-DB，语义主轴是「干预 → 时间演化 → 疗效/耐药」——时间编码类字段在非时序下会退化或语义崩塌。</p>
+<p>对非时序设计逐字段核查：35 列中 4 列恒空（不涉及存储），26 列仍能存放合理信息（确定性列、癌种、治疗、样本事实），只有 5 列「时间/疗效编码」字段无法存放合理语义——其中 Response group category 最严重（Acquired resistance 必须先初始响应再复发，单时间点没有该语义）。</p>
+<h2>结论</h2>
+<p><b>已实施</b>：exclude（非时序/横断面）设计已进入主表，`Sampling time`、`Original response status`、`Response group`、`Response group category`、`EMT relevance` 5 列统一填 `不适用-非时序`，其余 26 列照常抽取。</p>
+<h2>35 个字段 × 非时序设计能否存放</h2>
+<table>
+<thead><tr>
+<th background-color="light-gray">#</th>
+<th background-color="light-gray">字段</th>
+<th background-color="light-gray">类别</th>
+<th background-color="light-gray">能否存放</th>
+<th background-color="light-gray">原因</th>
+</tr></thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>scCT-DB dataset ID</td>
+<td>固定空列</td>
+<td>恒空（不涉及）</td>
+<td>项目无策展数据源，固定留空</td>
+</tr>
+<tr>
+<td>9</td>
+<td>Therapeutic regimen ID</td>
+<td>固定空列</td>
+<td>恒空（不涉及）</td>
+<td>不执行 DrugBank 等 ID 映射，固定留空</td>
+</tr>
+<tr>
+<td>15</td>
+<td>DOID of cancer subtype</td>
+<td>固定空列</td>
+<td>恒空（不涉及）</td>
+<td>不执行疾病本体映射，固定留空</td>
+</tr>
+<tr>
+<td>17</td>
+<td>Pediatric oncology</td>
+<td>固定空列</td>
+<td>恒空（不涉及）</td>
+<td>当前不抽取，固定留空</td>
+</tr>
+<tr>
+<td>19</td>
+<td>Sampling time</td>
+<td>样本事实</td>
+<td>不能存</td>
+<td>时序语义；非时序单时间点横断面所有样本同一时间点、退化，无时间点只能 unknown</td>
+</tr>
+<tr>
+<td>25</td>
+<td>Original response status</td>
+<td>疗效</td>
+<td>不能存</td>
+<td>疗效标签（CR/PR/...）；非时序设计若不测疗效只能 unknown</td>
+</tr>
+<tr>
+<td>26</td>
+<td>Response group</td>
+<td>疗效</td>
+<td>不能存</td>
+<td>响应组归纳；同上</td>
+</tr>
+<tr>
+<td>27</td>
+<td>Response group category</td>
+<td>疗效</td>
+<td>不能存</td>
+<td>核心破坏点：Acquired resistance 需先初始响应再复发（时间演化），单时间点无此语义</td>
+</tr>
+<tr>
+<td>35</td>
+<td>EMT relevance</td>
+<td>设计级</td>
+<td>基本不能存</td>
+<td>「追踪转化」是动态语义；非时序静态对比至多写「研究 EMT」，否则 unknown</td>
+</tr>
+<tr>
+<td>2</td>
+<td>Experiment design ID</td>
+<td>确定性</td>
+<td>能存</td>
+<td>任何设计都有稳定 ID</td>
+</tr>
+<tr>
+<td>3</td>
+<td>Sample ID</td>
+<td>确定性</td>
+<td>能存</td>
+<td>GSM 直接复制</td>
+</tr>
+<tr>
+<td>4</td>
+<td>Patient ID</td>
+<td>关系</td>
+<td>能存</td>
+<td>广义实验单位编号，任何设计都有</td>
+</tr>
+<tr>
+<td>5</td>
+<td>Source dataset</td>
+<td>确定性</td>
+<td>能存</td>
+<td>GSE 直接复制</td>
+</tr>
+<tr>
+<td>6</td>
+<td>Experiment design</td>
+<td>设计级</td>
+<td>能存</td>
+<td>横断面设计也能写设计说明</td>
+</tr>
+<tr>
+<td>7</td>
+<td>Therapeutic regimen recorded in the data source</td>
+<td>治疗</td>
+<td>能存</td>
+<td>设计有干预（即使单时间点）即可记</td>
+</tr>
+<tr>
+<td>8</td>
+<td>Therapeutic regimen</td>
+<td>治疗</td>
+<td>能存</td>
+<td>同上规范表达</td>
+</tr>
+<tr>
+<td>10</td>
+<td>Additional information about the therapeutic regimen</td>
+<td>治疗</td>
+<td>能存</td>
+<td>联合/序贯/剂量等补充</td>
+</tr>
+<tr>
+<td>11</td>
+<td>Drug type</td>
+<td>治疗</td>
+<td>能存</td>
+<td>干预类型</td>
+</tr>
+<tr>
+<td>12</td>
+<td>Administration dosage</td>
+<td>治疗</td>
+<td>能存</td>
+<td>剂量/途径/频率</td>
+</tr>
+<tr>
+<td>13</td>
+<td>Cancer subtype recorded in the data source</td>
+<td>癌种</td>
+<td>能存</td>
+<td>原始癌种表达</td>
+</tr>
+<tr>
+<td>14</td>
+<td>Cancer subtype</td>
+<td>癌种</td>
+<td>能存</td>
+<td>规范癌种</td>
+</tr>
+<tr>
+<td>16</td>
+<td>Primary or Metastatic</td>
+<td>癌种</td>
+<td>能存</td>
+<td>原发/转移状态，单时间点可区分</td>
+</tr>
+<tr>
+<td>18</td>
+<td>Additional information about the cancer</td>
+<td>癌种</td>
+<td>能存</td>
+<td>分期/复发/难治等</td>
+</tr>
+<tr>
+<td>20</td>
+<td>Sampling location</td>
+<td>样本事实</td>
+<td>能存</td>
+<td>单样本固有属性</td>
+</tr>
+<tr>
+<td>21</td>
+<td>Sampling location category</td>
+<td>样本事实</td>
+<td>能存</td>
+<td>同上</td>
+</tr>
+<tr>
+<td>22</td>
+<td>Sampling cell</td>
+<td>样本事实</td>
+<td>能存</td>
+<td>同上</td>
+</tr>
+<tr>
+<td>23</td>
+<td>Cell sorting</td>
+<td>样本事实</td>
+<td>能存</td>
+<td>同上</td>
+</tr>
+<tr>
+<td>24</td>
+<td>Number of cells in the sample</td>
+<td>样本事实</td>
+<td>能存</td>
+<td>同上</td>
+</tr>
+<tr>
+<td>28</td>
+<td>Source</td>
+<td>确定性</td>
+<td>能存</td>
+<td>GEO</td>
+</tr>
+<tr>
+<td>29</td>
+<td>Reference(Pubmed ID)</td>
+<td>确定性</td>
+<td>能存</td>
+<td>文献 ID</td>
+</tr>
+<tr>
+<td>30</td>
+<td>Technology</td>
+<td>样本事实</td>
+<td>能存</td>
+<td>建库技术</td>
+</tr>
+<tr>
+<td>31</td>
+<td>Platform</td>
+<td>确定性</td>
+<td>能存</td>
+<td>测序平台</td>
+</tr>
+<tr>
+<td>32</td>
+<td>Species</td>
+<td>确定性</td>
+<td>能存</td>
+<td>物种</td>
+</tr>
+<tr>
+<td>33</td>
+<td>Age</td>
+<td>样本事实</td>
+<td>能存</td>
+<td>供体/动物年龄</td>
+</tr>
+<tr>
+<td>34</td>
+<td>Sequencing method</td>
+<td>样本事实</td>
+<td>能存</td>
+<td>检测方法</td>
+</tr>
+</tbody>
+</table>

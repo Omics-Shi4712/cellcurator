@@ -29,7 +29,7 @@ GSE/GSM 缓存
   -> 跨样本关系字段抽取（注入 compress_paper_evidence 论文摘要简报）
   -> 单 GSM 局部事实抽取
   -> 确定性字段补充
-  -> 合并为 35 列最终表
+  -> 合并为 36 列最终表
 ```
 
 不采用一次抽取全部字段的大 Prompt，也不新增独立的 LLM 标准化阶段。业务字段的分类和规范表达由 Prompt 约束；代码只承担结构解析、必要的对应关系检查、确定性字段生成和表格合并。
@@ -43,45 +43,48 @@ GSE/GSM 缓存
 
 ## 3. 最终字段契约
 
-最终表共 35 列，其中 scCT-DB 官方字段 29 个，当前项目扩展字段 6 个。
+最终表共 36 列，其中 scCT-DB 官方字段 29 个，当前项目扩展字段 7 个。
 
 | # | 字段 | 来源或处理方式 |
 |---:|---|---|
 | 1 | `scCT-DB dataset ID` | 当前项目没有对应策展数据源，固定留空 |
-| 2 | `Experiment design ID` | 当前设计成员确定后生成的稳定 ID |
+| 2 | `Experiment design ID` | 由 GSE 与完整成员集哈希确定性生成，长期固定，不依赖模型文本 |
 | 3 | `Sample ID` | 直接复制当前 GSM accession |
 | 4 | `Patient ID` | 模型抽取；语义覆盖患者、动物、细胞系、克隆或其他实验单位 |
 | 5 | `Source dataset` | 直接复制实际包含当前 GSM 和设计的 GSE accession |
 | 6 | `Experiment design` | 设计发现任务生成的中文设计说明 |
-| 7 | `Therapeutic regimen recorded in the data source` | 模型抽取数据源原始干预表达 |
-| 8 | `Therapeutic regimen` | 模型按 Prompt 给出规范表达 |
-| 9 | `Therapeutic regimen ID` | 当前不执行 DrugBank 等 ID 映射，固定留空 |
-| 10 | `Additional information about the therapeutic regimen` | 模型抽取治疗补充信息 |
-| 11 | `Drug type` | 模型抽取；沿用广义 Intervention type 语义 |
-| 12 | `Administration dosage` | 模型抽取剂量、频率、途径或周期等原始信息 |
-| 13 | `Cancer subtype recorded in the data source` | 模型抽取数据源原始癌种表达 |
-| 14 | `Cancer subtype` | 模型按 Prompt 给出规范癌种表达 |
-| 15 | `DOID of cancer subtype` | 当前不执行疾病本体映射，固定留空 |
-| 16 | `Primary or Metastatic` | 模型抽取来源明确说明的原发或转移状态 |
-| 17 | `Pediatric oncology` | 当前不抽取，固定留空 |
-| 18 | `Additional information about the cancer` | 模型抽取分期、复发、难治等补充信息 |
-| 19 | `Sampling time` | 单 GSM 模型任务抽取并规范表述 |
-| 20 | `Sampling location` | 单 GSM 模型任务抽取最具体实际采样部位 |
-| 21 | `Sampling location category` | 单 GSM 模型任务按 Prompt 分类 |
-| 22 | `Sampling cell` | 单 GSM 模型任务抽取初始取得的细胞或细胞群 |
-| 23 | `Cell sorting` | 单 GSM 模型任务抽取分选方式和最终入库细胞群 |
-| 24 | `Number of cells in the sample` | 单 GSM 模型任务抽取样本级细胞数及口径 |
-| 25 | `Original response status` | 模型抽取来源原始疗效标签 |
-| 26 | `Response group` | 模型按 Prompt 归纳响应组 |
-| 27 | `Response group category` | 模型按 Prompt 归纳总体响应类别 |
-| 28 | `Source` | GEO 数据固定为 `GEO` |
-| 29 | `Reference(Pubmed ID)` | 复制 GEO 官方关联或已有可靠映射中的 PMID |
-| 30 | `Technology` | 单 GSM 模型任务按 Prompt 输出规范技术名称 |
-| 31 | `Platform` | 根据当前 GSM 的 `platform_id` 和 `instrument_model` 确定性生成 |
-| 32 | `Species` | 复制当前 GSM 的 organism 元数据 |
-| 33 | `Age` | 单 GSM 模型任务抽取供体或动物年龄 |
-| 34 | `Sequencing method` | 单 GSM 模型任务抽取数据模态或检测方法 |
-| 35 | `EMT relevance` | 设计发现任务生成 |
+| 7 | `Experiment design type` | **新增**；include→`时序`，exclude→`非时序`，合并阶段确定性生成 |
+| 8 | `Therapeutic regimen recorded in the data source` | 模型抽取数据源原始干预表达 |
+| 9 | `Therapeutic regimen` | 模型按 Prompt 给出规范表达 |
+| 10 | `Therapeutic regimen ID` | 当前不执行 DrugBank 等 ID 映射，固定留空 |
+| 11 | `Additional information about the therapeutic regimen` | 模型抽取治疗补充信息 |
+| 12 | `Drug type` | 模型抽取；沿用广义 Intervention type 语义 |
+| 13 | `Administration dosage` | 模型抽取剂量、频率、途径或周期等原始信息 |
+| 14 | `Cancer subtype recorded in the data source` | 模型抽取数据源原始癌种表达 |
+| 15 | `Cancer subtype` | 模型按 Prompt 给出规范癌种表达 |
+| 16 | `DOID of cancer subtype` | 当前不执行疾病本体映射，固定留空 |
+| 17 | `Primary or Metastatic` | 模型抽取来源明确说明的原发或转移状态 |
+| 18 | `Pediatric oncology` | 当前不抽取，固定留空 |
+| 19 | `Additional information about the cancer` | 模型抽取分期、复发、难治等补充信息 |
+| 20 | `Sampling time` | 单 GSM 模型任务抽取并规范表述；非时序设计填 `不适用-非时序` |
+| 21 | `Sampling location` | 单 GSM 模型任务抽取最具体实际采样部位 |
+| 22 | `Sampling location category` | 单 GSM 模型任务按 Prompt 分类 |
+| 23 | `Sampling cell` | 单 GSM 模型任务抽取初始取得的细胞或细胞群 |
+| 24 | `Cell sorting` | 单 GSM 模型任务抽取分选方式和最终入库细胞群 |
+| 25 | `Number of cells in the sample` | 单 GSM 模型任务抽取样本级细胞数及口径 |
+| 26 | `Original response status` | 模型抽取来源原始疗效标签；非时序设计填 `不适用-非时序` |
+| 27 | `Response group` | 模型按 Prompt 归纳响应组；非时序设计填 `不适用-非时序` |
+| 28 | `Response group category` | 模型按 Prompt 归纳总体响应类别；非时序设计填 `不适用-非时序` |
+| 29 | `Source` | GEO 数据固定为 `GEO` |
+| 30 | `Reference(Pubmed ID)` | 复制 GEO 官方关联或已有可靠映射中的 PMID |
+| 31 | `Technology` | 单 GSM 模型任务按 Prompt 输出规范技术名称 |
+| 32 | `Platform` | 根据当前 GSM 的 `platform_id` 和 `instrument_model` 确定性生成 |
+| 33 | `Species` | 复制当前 GSM 的 organism 元数据 |
+| 34 | `Age` | 单 GSM 模型任务抽取供体或动物年龄 |
+| 35 | `Sequencing method` | 单 GSM 模型任务抽取数据模态或检测方法 |
+| 36 | `EMT relevance` | 设计发现任务生成；非时序设计填 `不适用-非时序` |
+
+`Experiment design ID` 的稳定化：ID 仅由 GSE accession 与设计内完整 GSM 成员集哈希生成（`GSE<acc>_D_<sha256 前 8 位>`），不依赖任何模型生成的文本字段；同一 GSE 内两个设计成员集完全一致时得到相同 ID，由最终合并的重复复合主键校验显式报错。
 
 ### 3.1 现有字段改名
 
@@ -126,6 +129,7 @@ GSE/GSM 缓存
 - `Platform`
 - `Species`
 - `Experiment design ID`
+- `Experiment design type`（由设计 status 推导的标签列）
 
 `Experiment design` 和 `EMT relevance` 继续来自设计发现结果，不在最终合并阶段重新生成。
 
@@ -227,10 +231,11 @@ platform_id + ": " + instrument_model
 
 ## 6. 缺失值与固定空列
 
-缺失值分为两类：
+缺失值分为三类：
 
 1. 当前任务已经尝试抽取或确定性生成，但证据不足：使用 `unknown: <具体原因>`；
-2. 只为兼容 scCT-DB 保留、当前版本明确不实施抽取或映射：使用空字符串。
+2. 只为兼容 scCT-DB 保留、当前版本明确不实施抽取或映射：使用空字符串；
+3. 非时序（exclude）设计下，5 个时序强相关字段（`Sampling time`、`Original response status`、`Response group`、`Response group category`、`EMT relevance`）统一填专用标记 `不适用-非时序`，其余列照常抽取。
 
 当前固定空列为：
 
@@ -284,7 +289,7 @@ Prompt、输出 Schema 和模型配置已经参与任务缓存 hash。字段名�
 
 ## 9. 验收标准
 
-1. 最终 CSV 严格输出本设计确定的 35 列名称和顺序；
+1. 最终 CSV 严格输出本设计确定的 36 列名称和顺序；
 2. v1 改名字段的值进入对应 scCT-DB 官方字段，不静默丢失；
 3. 固定空列存在且为空，模型不负责生成这些字段；
 4. Platform 从 GSM 缓存确定性生成，缺少 instrument model 时仍保留 GPL；
@@ -318,7 +323,7 @@ Prompt、输出 Schema 和模型配置已经参与任务缓存 hash。字段名�
 
 仓库最终保留两份 sample info 文档：
 
-1. `docs/sample_info_v2_design.md`：记录背景、整体架构、35 列契约、证据边界和验收标准；
+1. `docs/sample_info_v2_design.md`：记录背景、整体架构、36 列契约、证据边界和验收标准；
 2. `docs/sample_info_v2_field_spec.md`：记录逐字段 Prompt 要求，供后续模型调试和人工核验。
 
 已被 v2 替代的 v1 方案文档和已经执行完成的 implementation plan 从当前文档目录删除，历史内容仍可通过 Git 查询。
@@ -345,17 +350,17 @@ Prompt、输出 Schema 和模型配置已经参与任务缓存 hash。字段名�
 6. 整理 sample info v2 技术文档；
 7. 修正 PBMC 的采样位置判定。
 
-新分支完成后运行完整测试、35 列契约检查和五个 GSE 结果结构检查。验证通过前不合并到 `main`，不删除当前 worktree。
+新分支完成后运行完整测试、36 列契约检查和五个 GSE 结果结构检查。验证通过前不合并到 `main`，不删除当前 worktree。
 
 ## 15. README 重写范围
 
 README 以当前可运行系统为准重写，不保留旧版入口、v1 方案或「正在重构」等历史说明。内容按以下顺序组织：
 
 1. 项目目标：说明 GEO/PubMed 元数据获取、sample info 抽取和矩阵转换三部分能力；
-2. 当前数据流：说明查询缓存、实验设计识别、GSM 抽取、35 列 CSV 和 GSE 简报之间的关系；
+2. 当前数据流：说明查询缓存、实验设计识别、GSM 抽取、36 列 CSV 和 GSE 简报之间的关系；
 3. 环境安装：使用 `uv sync`，通过 `.env` 配置模型连接、并发和重试参数；
 4. Metadata 查询：提供当前 `query.py` 命令及主要产物；
-5. Sample info 抽取：提供 `extract_sample_info.py` 命令、35 列契约链接和输出目录；
+5. Sample info 抽取：提供 `extract_sample_info.py` 命令、36 列契约链接和输出目录；
 6. 五个 GSE 验收集：提供测试集位置和运行命令；
 7. Matrix conversion：保留当前 `conversion.py` 用法和支持格式；
 8. 项目目录：只展示仍在使用的入口、模块和文档；
@@ -369,7 +374,7 @@ README 不增加 Git 跟踪边界章节；相关约定只保留在设计文档�
 
 原实现会把同一实验设计下最多 40 个 GSM 放入一次模型请求。为控制 token 和单次等待时间，曾试验改为每次只处理一个 GSM。五个 GSE 的真实试跑表明，单 GSM 请求可以稳定生成结构化结果，但模型无法横向比较同一设计内的样本，导致 `Patient ID`、治疗状态等关系字段出现不一致表达。
 
-本次采用小批次折中方案：每批最多处理 10 个 GSM，在控制请求规模的同时恢复同一设计内的横向比较。实验设计识别、GSM 归属、单 GSM 局部事实抽取、最终 35 列契约和合并方式保持不变。
+本次采用小批次折中方案：每批最多处理 10 个 GSM，在控制请求规模的同时恢复同一设计内的横向比较。实验设计识别、GSM 归属、单 GSM 局部事实抽取、最终 36 列契约和合并方式保持不变。
 
 ### 16.2 请求与输出边界
 
@@ -408,5 +413,5 @@ unknown: 关系字段任务请求失败
 
 1. 关系字段任务每批最多处理 10 个 GSM，并保留当前实验设计上下文；
 2. Prompt 明确要求横向比较、一致表达，同时禁止覆盖 GSM 之间的真实差异；
-3. 最终 35 列契约和现有主要流程不发生变化，现有完整测试继续通过；
+3. 最终 36 列契约和现有主要流程不发生变化，现有完整测试继续通过；
 4. 重新运行五个真实 GSE，重点人工检查 `GSE116481` 和 `GSE155953` 的关系字段一致性。
