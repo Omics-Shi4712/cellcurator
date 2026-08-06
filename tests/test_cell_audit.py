@@ -718,8 +718,9 @@ def test_row_audit_context_reflects_nontimecourse_status():
 
 
 def test_row_audit_nontimecourse_marker_cells_pass_without_llm():
+    from extraction.models import NONTIMECOURSE_MARKER
     row = _row(**{"Experiment design type": "非时序"})
-    marker = "不适用-非时序"
+    marker = NONTIMECOURSE_MARKER
     row["Sampling time"] = marker
     row["Original response status"] = marker
     row["Response group"] = marker

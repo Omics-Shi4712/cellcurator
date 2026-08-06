@@ -4,6 +4,7 @@
 <h2>结论</h2>
 <p><b>已实施</b>：exclude（非时序/横断面）设计已进入主表，`Sampling time`、`Original response status`、`Response group`、`Response group category`、`EMT relevance` 5 列统一填 `不适用-非时序`，其余 26 列照常抽取。</p>
 <h2>35 个字段 × 非时序设计能否存放</h2>
+<p>说明：表中字段序号对应旧版 35 列 schema（本节产出时尚未升级到 36 列契约），序号不代表当前最新列序。</p>
 <table>
 <thead><tr>
 <th background-color="light-gray">#</th>

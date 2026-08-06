@@ -159,7 +159,7 @@ def design_audit_context(gse: str, design_id: str, design_rows: Sequence[dict[st
         "design_identity": {"Source dataset": gse, "Experiment design ID": design_id},
         "design_context": {
             "gse_context": gse_context(gse, inputs.gse_cache[gse]),
-            "status": "exclude" if first.get("Experiment design type") == "非时序" else "include",
+            "status": _design_status(first),
         },
         "member_gsms": [card(gsm, inputs.gsm_cache[gsm]) for gsm in members],
         "candidate_values": {column: first.get(column, "") for column in DESIGN_LEVEL_COLUMNS},

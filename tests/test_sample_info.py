@@ -762,3 +762,38 @@ def test_make_design_id_changes_with_members_and_gse():
     )
     assert make_design_id("GSE1", design, ["GSM1"]) != make_design_id("GSE1", design, ["GSM1", "GSM2"])
     assert make_design_id("GSE1", design, ["GSM1"]) != make_design_id("GSE2", design, ["GSM1"])
+
+
+def test_merge_rejects_colliding_design_ids(tmp_path):
+    """同 GSE 两设计成员一致但设计文本不同 → 同 make_design_id → merge_rows 抛重复主键。
+
+    make_design_id 只依赖 GSE + 完整成员集合，不依赖模型生成的文本字段。
+    因此两个文本不同但成员相同的设计会得到同一个 design_id；merge_rows 必须
+    因出现重复复合主键而抛错，而不是静默写出两行相同主键。
+    """
+    from extraction.models import ExperimentDesign
+    from extraction.validation import make_design_id
+
+    inputs = load_extraction_inputs(write_cache(tmp_path), ["GSE1"])
+    base = {
+        "subject_model_scope": "A549", "intervention_arm": "Drug A",
+        "time_relationship": "Baseline/24h", "pairing_description": "无配对",
+        "assignment_criteria": "A549 Drug A baseline/24h",
+        "shared_baseline_criteria": "A549 baseline",
+        "emt_relevance": "No", "status": "include", "status_reason": None,
+    }
+    d1 = ExperimentDesign(**{**base, "experiment_design": "A549 细胞模型在 Drug A 干预前后采样。"})
+    d2 = ExperimentDesign(**{**base, "experiment_design": "完全不同的一句话"})
+    design_id = make_design_id("GSE1", d1, ["GSM1", "GSM2"])
+    assert design_id == make_design_id("GSE1", d2, ["GSM1", "GSM2"])
+
+    designs = [
+        DesignResult({"status": "include", "design_id": design_id,
+                      "experiment_design": d1.experiment_design, "emt_relevance": "No"},
+                     ["GSM1", "GSM2"]),
+        DesignResult({"status": "include", "design_id": design_id,
+                      "experiment_design": d2.experiment_design, "emt_relevance": "No"},
+                     ["GSM1", "GSM2"]),
+    ]
+    with pytest.raises(ValueError, match="duplicate final sample_info key"):
+        merge_rows(inputs, {"GSE1": GSEResult("GSE1", designs=designs)}, {})
