@@ -1,129 +1,216 @@
-# CellCurator
+# CellCurator scCT
 
-A pipeline for single-cell RNA-seq dataset curation from GEO/PubMed through to standardized `.h5ad` matrices.
+CellCurator scCT 用于整理 GEO/PubMed 单细胞数据，包含元数据查询、scCT-DB 样本信息抽取和表达矩阵转换三部分。当前样本信息流程基于 LangChain/LangGraph，输出与 scCT-DB 对齐的 36 列样本级表格（含 `Experiment design type` 标签列）。
 
-## Overview
+## 环境准备
 
-Three-stage pipeline:
-
-1. **Metadata fetching** (`query/`) — resolve GEO/PubMed IDs, build a `pubmed_id ↔ gse_id ↔ gsm_id` mapping table, cache SOFT records.
-2. **LLM extraction** (`extraction/`) — extract structured sample-level fields (species, sequencing technology, perturbation type, etc.) from cached metadata using an LLM.
-3. **Matrix conversion** (`conversion/`) — detect file formats of downloaded supplementary files, load each sample, and write a standardized `.h5ad` per GSM (with Ensembl→gene-symbol conversion and QC).
-
-## Environment
+项目要求 Python 3.11 至 3.14，并使用 `uv` 管理依赖。
 
 ```bash
-conda activate cellcurator   # Python 3.9 at /gpfs/flash/home/sl/.conda/envs/cellcurator/
+uv sync --extra test
 ```
 
-NCBI credentials (API key + email) live in `settings.py`. Never commit secrets.
+LLM 配置支持进程环境变量，也支持在项目 `.env` 中引用外部环境变量。推荐把真实连接信息配置在机器或部署环境中，项目 `.env` 只保存引用名：
 
-## Usage
+```dotenv
+LLM_BASE_URL=${YUNWU_BASE_URL}
+LLM_API_KEY=${YUNWU_API_KEY}
+LLM_MODEL=deepseek-v4-flash
+LLM_MAX_OUTPUT_TOKENS=20000
+LLM_REQUEST_TIMEOUT=180
+LLM_MAX_CONCURRENCY=12
+LLM_MAX_ATTEMPTS=2
+LLM_RETRY_DELAY_SECONDS=2
+```
 
-### Stage 1 — Fetch metadata
+例如在 macOS shell 中统一配置一次：
 
 ```bash
-conda run -n cellcurator python query.py \
-  --project data_projects/<name> \
-  --input   data_projects/<name>/ids.tsv
+export YUNWU_BASE_URL="https://api.example/v1"
+export YUNWU_API_KEY="实际 API Key"
 ```
 
-Writes `cache/{gse,gsm,pubmed,srx_srr}_cache.json` and `output/mapping.csv`.
+程序会把 `.env` 中的 `${YUNWU_API_KEY}` 展开为对应环境变量的真实值。也可以直接在进程环境变量中设置 `LLM_API_KEY` 等字段；进程环境变量优先于 `.env`。
 
-Optional flags: `--stages gse,gsm,pubmed,srx_srr` · `--geo-workers 20` · `--pubmed-workers 10` · `--no-cache`
+DeepEval Judge 仅使用本地结果和现有 `LLM_*` 配置，不需要额外的观测服务配置。
 
-### Stage 2 — LLM extraction
+NCBI 查询使用的邮箱、API key 和并发参数仍在 `settings.py` 中配置。
 
-```bash
-conda run -n cellcurator python extract.py \
-  --project data_projects/<name> \
-  [--columns columns.yaml] \
-  [--llm-mode chatgpt]
-```
+## 项目数据结构
 
-Reads `mapping.csv`, writes `output/extraction.csv`.
+每个数据项目使用独立目录：
 
-### Stage 3 — Matrix conversion
-
-```bash
-conda run -n cellcurator python conversion.py \
-  --project      data_projects/<name> \
-  --input        <download_root> \
-  --output       <h5ad_root> \
-  [--suppl-links download_links.csv] \
-  [--workers 10] \
-  [--overwrite]  \
-  [--keep-gse-level]
-```
-
-Writes `<h5ad_root>/<GSE>/<GSM>.h5ad`.
-
-## Project Layout
-
-```
+```text
 data_projects/<name>/
-├── ids.tsv              # input: database, dataset_id, gsm_id, pubmed_id
-├── columns.yaml         # optional: patch DEFAULT_COLUMNS
-├── cache/               # gse/gsm/pubmed/srx_srr JSON caches + llm_cache/
+├── ids.tsv
+├── cache/
+│   ├── gse_cache.json
+│   ├── gsm_cache.json
+│   ├── pubmed_cache.json
+│   └── srx_srr_cache.json
 ├── output/
-│   ├── mapping.csv
-│   └── extraction.csv
+│   └── mapping.csv
 └── logs/
 ```
 
-## Input Format
+`ids.tsv` 使用制表符分隔，支持 `database`、`dataset_id`、`gsm_id`、`pubmed_id` 列。查询流程会根据已有 ID 补全关联关系。
 
-`ids.tsv` columns: `database`, `dataset_id`, `gsm_id`, `pubmed_id`. All columns are optional — missing IDs are resolved by the fetcher from whichever IDs are present.
-
-## Supported Matrix Formats
-
-| Format | Loader |
-|--------|--------|
-| 10x MTX (v2/v3) | `TenXLoader` |
-| Dense CSV/TSV/TXT | `DenseLoader` |
-| H5 / H5AD | `H5adLoader` |
-| Tar archive | `TarLoader` (re-classifies contents) |
-| ZIP | skipped (`todo`) |
-
-## Preprocessing
-
-`preprocess()` runs on every loaded matrix:
-- Ensembl ID → gene symbol conversion (ref: `conversion/ref/ensembl_mapping.json`)
-- Raw counts preserved in `layers["counts"]`
-- QC filtering (`filter_genes(min_cells=3)`, `filter_cells(min_genes=200)`, MAD/IQR masks) — **only on raw integer matrices**; normalized matrices skip QC
-- `symbol_ratio` (fraction of recognized gene symbols) written to `uns`
-
-## Isolated Testing
+## 1. 查询 GEO/PubMed 元数据
 
 ```bash
-# Full query pipeline against test/ fixtures
-conda run -n cellcurator python query/scheduler.py
-
-# PubMed fetch only
-conda run -n cellcurator python -m query.pubmed_query
-
-# GEO dedup logic
-conda run -n cellcurator python -m query.geo_query
-
-# Conversion benchmark (run from inside conversion/)
-cd conversion && conda run -n cellcurator python scheduler.py [input_dir]
+uv run python query.py \
+  --project data_projects/<name> \
+  --input data_projects/<name>/ids.tsv
 ```
 
-## Customising Extracted Columns
+该命令生成 GEO/PubMed 缓存和 `output/mapping.csv`。缓存默认复用，可通过 `--no-cache` 强制重新查询，也可用 `--stages` 选择 `gse`、`gsm`、`pubmed`、`srx_srr` 阶段。
 
-Create a `columns.yaml` with patch operations applied on top of `DEFAULT_COLUMNS` (9 built-in fields):
+## 2. 抽取 scCT-DB 样本信息
 
-```yaml
-- action: add
-  key: cell_type
-  sources:
-    - source_file: gsm
-      key_path: characteristics_ch1
-      method: llm
-  prompt: "Extract the cell type from the sample characteristics."
+先确保项目中已有以下输入：
 
-- action: remove
-  key: sampling_time
+- `cache/gse_cache.json`
+- `cache/gsm_cache.json`
+- `output/mapping.csv`，或在命令中显式指定 GSE
+
+抽取全部 `mapping.csv` 中的 GSE：
+
+```bash
+uv run python extract_sample_info.py \
+  --project data_projects/<name>
 ```
 
-Actions: `add` · `override` · `remove`.
+只抽取指定 GSE：
+
+```bash
+uv run python extract_sample_info.py \
+  --project data_projects/<name> \
+  --gse-ids GSE116481 GSE147989
+```
+
+使用英文提示词并输出英文自然语言字段：
+
+```bash
+uv run python extract_sample_info.py \
+  --project data_projects/<name> \
+  --language en
+```
+
+`--language` 可选 `zh` 或 `en`，默认使用中文提示词和中文输出；英文模式要求模型生成的自然语言字段和 unknown 原因使用英文，数据库 ID 与标准技术名保持规范写法。
+
+可用 `--cache-dir` 和 `--output-dir` 覆盖默认目录。主要产物为：
+
+```text
+output/
+├── sample_info.csv
+├── execution_report.json
+├── gse_reports/
+└── .sample_info_work/v2/task_results/
+```
+
+抽取流程分为：
+
+1. 按实际叶子 GSE 识别实验设计，并分配官方 GSM。
+2. 结合实验设计，按最多 10 个 GSM 的小批次联合抽取 Patient ID、治疗、癌种和疗效等关系字段。
+3. 只基于当前 GSM 抽取采样、细胞、Technology、Age 和 Sequencing method。
+4. 补充 Platform、Species、PMID 等确定性字段并合并为 36 列主表。
+
+模型字段证据不足时使用 `unknown: <具体原因>`。仅用于兼容 scCT-DB、当前版本明确不抽取或映射的字段保留空字符串。非时序（exclude）设计同样进入主表，其 `Sampling time`、`Original response status`、`Response group`、`Response group category`、`EMT relevance` 5 列统一填 `不适用-非时序`，其余列照常抽取；`Experiment design type` 为确定性标签列（时序 / 非时序），不进入模型任务。详细契约见 [sample_info_v2_design.md](docs/sample_info_v2_design.md) 和 [sample_info_v2_field_spec.md](docs/sample_info_v2_field_spec.md)。
+
+## 3. 运行本地 DeepEval Judge 与回归
+
+Judge 不修改正式 CSV，只对单个已保存任务结果进行事后评估。输入 JSON 需要包含 `task_name`、`entity_id`、`evidence` 和 `candidate_output`：
+
+```bash
+uv run python evaluate_sample_info.py \
+  --input path/to/judge_input.json \
+  --output-dir data_projects/<name>/output
+```
+
+DeepEval 仅在本地运行，使用现有 YUNWU-backed `LLM_*` 环境变量，不依赖任何远程评测服务，也不会上传评测结果或遥测数据。Judge 不修改正式 `sample_info.csv`；结果和执行报告保存在 `output/.sample_info_work/v2/`。
+
+批量输入回归：
+
+```bash
+uv run python evaluate_sample_info.py --batch path/to/cases.json \
+  --save-baseline initial --output-dir data_projects/<name>/output
+uv run python evaluate_sample_info.py --batch path/to/cases.json \
+  --baseline initial --output-dir data_projects/<name>/output
+```
+
+端到端回归会从项目缓存重新运行抽取并构造可重放用例：
+
+```bash
+uv run python evaluate_sample_info.py --project data_projects/<name> --e2e \
+  [--gse-ids GSE1 GSE2] --output-dir data_projects/<name>/output
+```
+
+回归用例、结果、摘要和 baseline 比较报告位于 `.sample_info_work/v2/regression_runs/` 与 `.sample_info_work/v2/baselines/`。没有人工标签时，报告表示相对漂移和风险，不代表准确率。
+
+### 主表逐格人工复核（cell audit）
+
+对已生成的 `sample_info.csv` 主表做逐格复核评估：把每个可疑单元格与背后的证据切片对照，产出人工复核清单。它只标记三类问题，不追求绝对准确，容忍误报——人反正还要看一遍：
+
+- `unsupported`（幻觉）：格子写了具体值，但证据切片里找不到支撑，或值与证据冲突。
+- `should_be_unknown`：证据不足或该 GSM 未记录，却写了具体值（应写 `unknown: <具体原因>`）。
+- `should_have_value`：证据明确支撑某值，却写了 `unknown: <具体原因>`。
+
+空串、裸 `unknown`（无原因）的格子由确定性规则直接标记，不经过 LLM。证据切片按边界分片：facts 格只对照当前 GSM 卡片，关系格对照 GSM 卡片 + 设计上下文 + 论文简报，设计级 2 格（`Experiment design`、`EMT relevance`）按设计评审、flag 汇总进报告。
+
+```bash
+uv run python evaluate_sample_info.py \
+  --audit-table data_projects/<name>/output/sample_info.csv \
+  --project data_projects/<name> \
+  --output-dir data_projects/<name>/output
+```
+
+可选参数：`--language zh|en`（评审提示词语言，默认 `zh`）；`--paper-briefs path.json`（`{"<GSE>": [{"paper_id": ..., "brief": ...}]}`，为关系字段复核补充论文简报）。
+
+复核清单与质量表输出如下：
+
+```text
+output/
+├── sample_info_narrow_with_quality.csv       # 29 列窄表数据行 + 质量行交错
+└── .sample_info_work/v2/cell_audit/
+    ├── report.json                           # 行级、设计级 flag 格与 uncertain 行
+    ├── table_with_quality.csv                # 36 列主表数据行 + 质量行交错
+    ├── rows/<GSE>/<设计ID>/<GSM>.json
+    └── designs/<GSE>/<设计ID>.json
+```
+
+cell audit 只读主表与缓存，不写正式 `sample_info.csv`、不改主表。每行 22 个模型抽取列逐格判定；某格证据缺失或 LLM 失败时整行标记 `uncertain` 待人工看，绝不静默当作通过。行级审计并发受 `LLM_MAX_CONCURRENCY` 控制，网关抖动时建议调低（如 4）。
+
+两个质量 CSV 都把每个数据行与其 `QUALITY` 行交错排列，按列对齐查看。评估列使用 `PASS` 表示通过，`FLAG[issue] <原因>（证据来源：<source>）` 表示问题及依据，`UNCERTAIN <原因>` 表示评测缺失或失败；非评估列留空，设计级 2 列显示所属设计的判定。窄表质量 CSV 由完整 36 列质量表裁切得到。
+
+## 4. 转换表达矩阵
+
+```bash
+uv run python conversion.py \
+  --project data_projects/<name> \
+  --input /path/to/downloads \
+  --output /path/to/h5ad
+```
+
+输入目录按 GSE 组织补充文件，输出为 `<output>/<GSE>/<GSM>.h5ad`。可使用 `--suppl-links` 限定样本，使用 `--overwrite` 覆盖已有结果，使用 `--keep-gse-level` 保留 GSE 级文件组。
+
+转换阶段会按文件类型选择 loader，保留原始 counts，执行基因 ID 到 symbol 的映射，并仅对原始整数矩阵执行 QC。
+
+## 测试
+
+```bash
+uv run pytest -q
+```
+
+`data_projects/test/sample_info_5gse_testset.json` 保存第一批 5 个真实 GSE 的人工验收范围和检查重点。
+
+## 代码结构
+
+```text
+query/                    GEO/PubMed 元数据查询
+conversion/               表达矩阵识别、加载与转换
+extraction/               v2 样本信息抽取流水线
+extract_sample_info.py    样本信息抽取入口
+evaluate_sample_info.py   Judge 与主表逐格复核（cell audit）入口
+docs/                     v2 设计与字段规范
+tests/                    自动化测试
+```

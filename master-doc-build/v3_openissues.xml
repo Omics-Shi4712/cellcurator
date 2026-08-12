@@ -1,0 +1,5 @@
+<h3>v3 10-GSE 评测发现（2026-08-06）</h3>
+<ul>
+<li>Therapeutic regimen recorded（8 格）、Drug type（8 格）、Therapeutic regimen（7 格）等关系/治疗字段与 Sampling location（5 格）、Additional info about cancer（5 格）等采样/癌种字段抽取质量待复核</li>
+<li>非时序标记列 0 误判；设计级 2 flag（GSE118056 Experiment design）；5 行 uncertain 为评测连接错误</li>
+</ul>

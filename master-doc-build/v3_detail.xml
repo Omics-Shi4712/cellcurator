@@ -1,0 +1,17 @@
+<h2>v3（2026-08-06）</h2>
+<h3>本版变更</h3>
+<ul>
+<li>非时序（exclude）设计纳入主表：单阶段横断面设计不再被排除，进入主表但 5 个时序强相关字段（Sampling time、Original response status、Response group、Response group category、EMT relevance）统一填「不适用-非时序」</li>
+<li>新增 Experiment design type 标签列（第 7 列）：include→时序、exclude→非时序</li>
+<li>Experiment design ID 长期固定：仅由 GSE + 排序成员集哈希生成，不再依赖模型自由文本</li>
+<li>第二批 10-GSE 小批量测试集（每数据集 2-4 个 GSM），覆盖治疗前后、获得性耐药、静态/边界场景</li>
+</ul>
+<h3>数据表（36 列 · 英文）</h3>
+<p>数据文件：<cite doc-id="YwstslgSoh6zhltrwctcfGqPnx5" file-type="sheets" sheet-id="Ma0NQp" title="样本信息抽取数据 v1/v2" type="doc"></cite>（36 列 · 20 行）</p>
+<p>带 cell 评测质量表：<cite doc-id="YwstslgSoh6zhltrwctcfGqPnx5" file-type="sheets" sheet-id="leuv0Q" title="样本信息抽取数据 v3 评测" type="doc"></cite>（数据行与 ✅/❌/⚠️ 评测行交错）</p>
+<h3>10-GSE 评测摘要</h3>
+<ul>
+<li>20 行 / 36 列，9 个 GSE；非时序 10 行、时序 10 行。GSE153697 判为 uncertain（两 GSM 为 pooled 细胞的 HTO/mRNA 技术文库，无法对应到 T1/T2 时间点），未入主表</li>
+<li>cell_audit：14 行有 flag（61 格）、5 行 uncertain（评测连接错误）、设计级 2 flag（2 格，GSE118056 Experiment design）；非时序标记列 0 误判</li>
+<li>flag 集中在 Therapeutic regimen recorded（8）、Drug type（8）、Therapeutic regimen（7）、Additional info about cancer（5）、Sampling location（5）等关系/采样字段，属待复核项</li>
+</ul>

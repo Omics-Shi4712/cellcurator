@@ -1,0 +1,165 @@
+<h1>四、现行规范（v2）</h1>
+<p>相关历史文档：<cite type="doc" doc-id="K9P0dZIlXosSbmxnRUJcHbhQnEd"></cite></p>
+<p>权威来源：仓库 <code>docs/sample_info_v2_field_spec.md</code>（已同步到当前实现，2026-08-06 更新）。主文档不重复维护规范，以仓库为准。</p>
+<h2>36 列字段顺序</h2>
+<table>
+<thead><tr>
+<th background-color="light-gray">#</th>
+<th background-color="light-gray">字段</th>
+</tr></thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>scCT-DB dataset ID</td>
+</tr>
+<tr>
+<td>2</td>
+<td>Experiment design ID</td>
+</tr>
+<tr>
+<td>3</td>
+<td>Sample ID</td>
+</tr>
+<tr>
+<td>4</td>
+<td>Patient ID</td>
+</tr>
+<tr>
+<td>5</td>
+<td>Source dataset</td>
+</tr>
+<tr>
+<td>6</td>
+<td>Experiment design</td>
+</tr>
+<tr>
+<td>7</td>
+<td>Experiment design type</td>
+</tr>
+<tr>
+<td>8</td>
+<td>Therapeutic regimen recorded in the data source</td>
+</tr>
+<tr>
+<td>9</td>
+<td>Therapeutic regimen</td>
+</tr>
+<tr>
+<td>10</td>
+<td>Therapeutic regimen ID</td>
+</tr>
+<tr>
+<td>11</td>
+<td>Additional information about the therapeutic regimen</td>
+</tr>
+<tr>
+<td>12</td>
+<td>Drug type</td>
+</tr>
+<tr>
+<td>13</td>
+<td>Administration dosage</td>
+</tr>
+<tr>
+<td>14</td>
+<td>Cancer subtype recorded in the data source</td>
+</tr>
+<tr>
+<td>15</td>
+<td>Cancer subtype</td>
+</tr>
+<tr>
+<td>16</td>
+<td>DOID of cancer subtype</td>
+</tr>
+<tr>
+<td>17</td>
+<td>Primary or Metastatic</td>
+</tr>
+<tr>
+<td>18</td>
+<td>Pediatric oncology</td>
+</tr>
+<tr>
+<td>19</td>
+<td>Additional information about the cancer</td>
+</tr>
+<tr>
+<td>20</td>
+<td>Sampling time</td>
+</tr>
+<tr>
+<td>21</td>
+<td>Sampling location</td>
+</tr>
+<tr>
+<td>22</td>
+<td>Sampling location category</td>
+</tr>
+<tr>
+<td>23</td>
+<td>Sampling cell</td>
+</tr>
+<tr>
+<td>24</td>
+<td>Cell sorting</td>
+</tr>
+<tr>
+<td>25</td>
+<td>Number of cells in the sample</td>
+</tr>
+<tr>
+<td>26</td>
+<td>Original response status</td>
+</tr>
+<tr>
+<td>27</td>
+<td>Response group</td>
+</tr>
+<tr>
+<td>28</td>
+<td>Response group category</td>
+</tr>
+<tr>
+<td>29</td>
+<td>Source</td>
+</tr>
+<tr>
+<td>30</td>
+<td>Reference(Pubmed ID)</td>
+</tr>
+<tr>
+<td>31</td>
+<td>Technology</td>
+</tr>
+<tr>
+<td>32</td>
+<td>Platform</td>
+</tr>
+<tr>
+<td>33</td>
+<td>Species</td>
+</tr>
+<tr>
+<td>34</td>
+<td>Age</td>
+</tr>
+<tr>
+<td>35</td>
+<td>Sequencing method</td>
+</tr>
+<tr>
+<td>36</td>
+<td>EMT relevance</td>
+</tr>
+</tbody>
+</table>
+<h2>全局规则要点</h2>
+<ul>
+<li>模型只使用当前任务提供的 GEO 元数据，不使用外部知识</li>
+<li>证据不足时填写 <code>unknown: 具体中文原因</code>，不写空/unknown/N/A</li>
+<li>固定空列：scCT-DB dataset ID、Therapeutic regimen ID、DOID of cancer subtype、Pediatric oncology</li>
+<li>Platform 确定性生成：platform_id + ": " + instrument_model</li>
+<li>Experiment design type 确定性生成：include→时序、exclude→非时序</li>
+<li>非时序（exclude）设计下，Sampling time、Original response status、Response group、Response group category、EMT relevance 5 列统一填 <code>不适用-非时序</code></li>
+</ul>

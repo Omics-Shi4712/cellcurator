@@ -290,7 +290,9 @@ class GEO_Solver:
                 time.sleep(0.34)
                 resp = self.session.get(url, timeout=30)
                 if resp.status_code == 200:
-                    parsed = self._parse_gsm_soft(resp.text)
+                    # GEO serves UTF-8 SOFT as geo/text without a charset, so
+                    # requests otherwise decodes response.text as ISO-8859-1.
+                    parsed = self._parse_gsm_soft(resp.content.decode("utf-8"))
                     self.cache_gsm[gsm] = parsed
                     return parsed
                 self.logger.warning(f"{gsm}: HTTP {resp.status_code}, attempt {attempt}/{retries}")
@@ -312,7 +314,7 @@ class GEO_Solver:
                 time.sleep(0.34)
                 resp = self.session.get(url, timeout=30)
                 if resp.status_code == 200:
-                    parsed = self._parse_gse_soft(resp.text)
+                    parsed = self._parse_gse_soft(resp.content.decode("utf-8"))
                     self.cache_gse[gse] = parsed
                     return parsed
                 self.logger.warning(f"{gse}: HTTP {resp.status_code}, attempt {attempt}/{retries}")
