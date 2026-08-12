@@ -32,11 +32,13 @@ Examples
 """
 
 import argparse
+import multiprocessing as mp
 import logging
 import sys
 import time
 import warnings
 from concurrent.futures import ProcessPoolExecutor, as_completed
+from concurrent.futures.process import BrokenProcessPool
 from pathlib import Path
 
 from tqdm import tqdm
@@ -238,23 +240,30 @@ def run(args: argparse.Namespace) -> None:
     counts = {"ok": 0, "skip": 0, "todo": 0, "err": 0}
     ratios: list[float] = []
 
-    with ProcessPoolExecutor(max_workers=args.workers) as pool:
-        futures = {
-            pool.submit(convert_one, job, output_dir, args.overwrite): job
-            for job in jobs
-        }
-        with tqdm(total=len(futures), desc="Converting", unit="sample") as bar:
-            for fut in as_completed(futures):
-                r = fut.result()
-                _log_result(logger, r)
-                counts[r["status"]] = counts.get(r["status"], 0) + 1
-                if r["status"] == "ok":
-                    ratios.append(r["symbol_ratio"])
-                bar.update(1)
-                bar.set_postfix(
-                    ok=counts["ok"], skip=counts["skip"],
-                    todo=counts["todo"], err=counts["err"],
-                )
+    ctx = mp.get_context("spawn")
+    try:
+        with ProcessPoolExecutor(max_workers=args.workers, mp_context=ctx) as pool:
+            futures = {
+                pool.submit(convert_one, job, output_dir, args.overwrite): job
+                for job in jobs
+            }
+            with tqdm(total=len(futures), desc="Converting", unit="sample") as bar:
+                for fut in as_completed(futures):
+                    r = fut.result()
+                    _log_result(logger, r)
+                    counts[r["status"]] = counts.get(r["status"], 0) + 1
+                    if r["status"] == "ok":
+                        ratios.append(r["symbol_ratio"])
+                    bar.update(1)
+                    bar.set_postfix(
+                        ok=counts["ok"], skip=counts["skip"],
+                        todo=counts["todo"], err=counts["err"],
+                    )
+    except BrokenProcessPool as e:
+        raise SystemExit(
+            "Process pool died abruptly. Re-run with --workers 1 to expose the "
+            f"underlying sample-level error. Details: {e}"
+        ) from e
 
     print("=" * 60)
     print(f"Conversion complete in {time.time() - t_total:.1f}s")
