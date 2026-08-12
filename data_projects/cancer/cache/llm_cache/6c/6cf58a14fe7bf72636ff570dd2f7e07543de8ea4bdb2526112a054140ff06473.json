@@ -1,0 +1,1 @@
+{"sequencing_technology": "scRNA-seq", "perturb_type": "gene(ALDH2)+gene(FANCD2)+gene(TP53)", "tissue": "Bone marrow", "cancer_type": "normal", "is_10x_technology": "false", "is_EMT": "", "metastasis_state": "unknown"}

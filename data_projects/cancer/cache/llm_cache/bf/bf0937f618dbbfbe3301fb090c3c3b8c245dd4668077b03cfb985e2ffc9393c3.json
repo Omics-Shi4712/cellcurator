@@ -1,0 +1,1 @@
+{"sequencing_technology": "bulk RNA-seq", "perturb_type": "drug(azoxymethane)+drug(dextran sodium sulfate)+drug(tamoxifen)", "tissue": "Colon", "cancer_type": "colon cancer", "is_10x_technology": "false", "is_EMT": "", "metastasis_state": "unknown"}

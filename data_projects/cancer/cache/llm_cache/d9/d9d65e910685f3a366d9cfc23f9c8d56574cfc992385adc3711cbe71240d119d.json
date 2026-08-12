@@ -1,0 +1,1 @@
+{"sequencing_technology": "scRNA-seq", "perturb_type": "drug(FOLFOX)+drug(bevacizumab)", "tissue": "advanced colon cancer", "cancer_type": "colon cancer", "is_10x_technology": "true", "is_EMT": "", "metastasis_state": "non_metastatic"}

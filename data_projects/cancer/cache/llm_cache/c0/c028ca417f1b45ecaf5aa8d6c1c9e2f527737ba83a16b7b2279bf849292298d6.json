@@ -1,0 +1,1 @@
+{"sequencing_technology": "scRNA-seq", "perturb_type": "gene(PRMT5)+gene(TCL1)", "tissue": "Lymph Node", "cancer_type": "chronic lymphocytic leukemia", "is_10x_technology": "true", "is_EMT": "", "metastasis_state": "unknown"}

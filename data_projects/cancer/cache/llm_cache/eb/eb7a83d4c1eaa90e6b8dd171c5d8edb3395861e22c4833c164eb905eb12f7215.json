@@ -1,0 +1,1 @@
+{"sequencing_technology": "ChIP-seq", "perturb_type": "gene(SMARCB1)+drug(doxycycline)", "tissue": "Adult Kidney", "cancer_type": "renal medullary carcinoma", "is_10x_technology": "false", "is_EMT": "", "metastasis_state": "unknown"}

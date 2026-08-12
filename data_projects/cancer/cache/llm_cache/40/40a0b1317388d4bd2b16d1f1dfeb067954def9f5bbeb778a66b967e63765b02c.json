@@ -1,0 +1,1 @@
+{"sequencing_technology": "scRNA-seq", "perturb_type": "gene(IDH1)", "tissue": "brain tumor", "cancer_type": "glioma", "is_10x_technology": "true", "is_EMT": "", "metastasis_state": "unknown"}

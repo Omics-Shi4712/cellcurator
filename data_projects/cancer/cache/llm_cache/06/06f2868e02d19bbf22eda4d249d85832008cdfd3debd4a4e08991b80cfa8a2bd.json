@@ -1,0 +1,1 @@
+{"sequencing_technology": "ChIP-seq", "perturb_type": "drug(DMSO)+drug(17beta-estradiol)", "tissue": "breast", "cancer_type": "breast ductal carcinoma", "is_10x_technology": "false", "is_EMT": "", "metastasis_state": "unknown"}

@@ -1,0 +1,1 @@
+{"sequencing_technology": "scRNA-seq", "perturb_type": "drug(prednisolone)+drug(vincristine)+drug(doxorubicin)+drug(methotrexate)", "tissue": "bone marrow", "cancer_type": "precursor B-cell acute lymphoblastic leukemia", "is_10x_technology": "true", "is_EMT": "", "metastasis_state": "unknown"}

@@ -1,0 +1,1 @@
+{"sequencing_technology": "bulk RNA-seq", "perturb_type": "gene(MAZ)+drug(Chi3l1)", "tissue": "brain", "cancer_type": "glioblastoma", "is_10x_technology": "false", "is_EMT": "", "metastasis_state": "unknown"}

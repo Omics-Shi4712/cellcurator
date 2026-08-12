@@ -1,0 +1,1 @@
+{"sequencing_technology": "scTCR-seq", "perturb_type": "drug(anti-PD-1)+drug(anti-CTLA-4)", "tissue": "peripheral blood", "cancer_type": "melanoma", "is_10x_technology": "true", "is_EMT": "", "metastasis_state": "metastatic"}

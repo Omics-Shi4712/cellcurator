@@ -1,0 +1,1 @@
+{"sequencing_technology": "snRNA-seq", "perturb_type": "drug(FOLFIRINOX)+drug(losartan)+drug(nivolumab)", "tissue": "Pancreas", "cancer_type": "pancreatic ductal adenocarcinoma", "is_10x_technology": "true", "is_EMT": "", "metastasis_state": "non_metastatic"}

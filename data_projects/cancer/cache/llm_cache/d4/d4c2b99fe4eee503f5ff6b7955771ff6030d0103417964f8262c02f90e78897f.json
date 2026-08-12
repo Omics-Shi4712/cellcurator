@@ -1,0 +1,1 @@
+{"sequencing_technology": "scRNA-seq", "perturb_type": "drug(pembrolizumab)", "tissue": "Breast", "cancer_type": "triple negative breast cancer", "is_10x_technology": "true", "is_EMT": "", "metastasis_state": "non_metastatic"}

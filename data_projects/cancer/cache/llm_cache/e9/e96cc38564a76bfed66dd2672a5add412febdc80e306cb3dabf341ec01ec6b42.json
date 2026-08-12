@@ -1,0 +1,1 @@
+{"sequencing_technology": "scRNA-seq", "perturb_type": "drug(Idecabtagene vicleucel BCMA CAR-T cell therapy)", "tissue": "Bone marrow aspirate", "cancer_type": "relapsed/refractory multiple myeloma", "is_10x_technology": "true", "is_EMT": "", "metastasis_state": "unknown"}

@@ -1,0 +1,1 @@
+{"sequencing_technology": "scRNA-seq", "perturb_type": "drug(anti-PDL1)+drug(Chemo)", "tissue": "chest_wall", "cancer_type": "triple-negative breast cancer", "is_10x_technology": "true", "is_EMT": "", "metastasis_state": "metastatic"}
