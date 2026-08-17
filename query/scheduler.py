@@ -144,21 +144,31 @@ def pubmed_downloader(
         logger=solver.logger,
     )
 
+    cached_before = len(pubmed_solver.pubmed_cache)
     uncached_pmids = [p for p in all_pmids if p not in pubmed_solver.pubmed_cache]
     print(f"  {len(all_pmids)} total PubMed IDs  |  {len(pubmed_solver.pubmed_cache)} cached  |  {len(uncached_pmids)} to fetch")
+    fetched_pmids: set[str] = set()
     if uncached_pmids:
         batches = [uncached_pmids[i:i + PUBMED_BATCH_SIZE] for i in range(0, len(uncached_pmids), PUBMED_BATCH_SIZE)]
         with tqdm(total=len(uncached_pmids), desc="PubMed fetch", unit="pmid") as pbar:
             for batch in batches:
                 records = pubmed_solver.fetch(batch)
                 pubmed_solver.pubmed_cache.update(records)
+                fetched_pmids.update(records.keys())
                 pbar.update(len(batch))
 
-    print(f"Fetched {len(uncached_pmids)} new PubMed records from {len(gse_to_pubmed)} GSE entries")
+    attempted_count = len(uncached_pmids)
+    success_count = len(fetched_pmids)
+    failed_count = attempted_count - success_count
+    cached_after = len(pubmed_solver.pubmed_cache)
+    print(
+        f"PubMed fetch summary: attempted {attempted_count} new PMIDs from {len(gse_to_pubmed)} GSE entries | "
+        f"succeeded {success_count} | failed {failed_count} | cache {cached_before} -> {cached_after}"
+    )
 
     with open(pubmed_save_path, "w") as f:
         json.dump(pubmed_solver.pubmed_cache, f, indent=2)
-    print(f"Saved {len(pubmed_solver.pubmed_cache)} PubMed records to {pubmed_save_path}")
+    print(f"Saved {cached_after} PubMed records to {pubmed_save_path}")
 
     return gse_to_pubmed
 

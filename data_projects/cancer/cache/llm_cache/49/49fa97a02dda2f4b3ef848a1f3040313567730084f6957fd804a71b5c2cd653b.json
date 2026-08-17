@@ -1,1 +1,0 @@
-{"sequencing_technology": "scRNA-seq", "perturb_type": "gene(RB1)+gene(TP53)+gene(MYCN)+gene(BCL2)+gene(SRRM4)+gene(NEUROD1)", "tissue": "", "cancer_type": "prostate cancer", "is_10x_technology": "true", "is_EMT": "", "metastasis_state": "unknown"}

@@ -7,7 +7,7 @@ from Bio import Entrez
 
 try:
     from ..settings import NCBI_API_KEY, NCBI_EMAIL
-except ImportError:
+except (ImportError, ValueError):
     import sys
     sys.path.insert(0, str(Path(__file__).parent.parent))
     from settings import NCBI_API_KEY, NCBI_EMAIL
@@ -56,7 +56,20 @@ class PubMed_Solver:
             return json.load(f)
 
     def fetch(self, pubmed_ids: list, max_retries: int = 3) -> dict:
-        query_ids = [str(pid) for pid in pubmed_ids if pid not in self.pubmed_cache]
+        query_ids: list[str] = []
+        seen: set[str] = set()
+        for pid in pubmed_ids:
+            pid_str = str(pid).strip()
+            if not pid_str or pid_str in seen or pid_str in self.pubmed_cache:
+                continue
+            seen.add(pid_str)
+            query_ids.append(pid_str)
+
+        return self._fetch_ids(query_ids, max_retries=max_retries)
+
+    def _fetch_ids(self, query_ids: list[str], max_retries: int = 3) -> dict:
+        if not query_ids:
+            return {}
 
         records: dict = {}
 
@@ -65,25 +78,37 @@ class PubMed_Solver:
                 handle = Entrez.efetch(
                     db="pubmed", id=",".join(query_ids), rettype="xml", retmode="xml"
                 )
-                raw = Entrez.read(handle)
-                handle.close()
+                try:
+                    raw = Entrez.read(handle)
+                finally:
+                    handle.close()
 
                 for rec in raw["PubmedArticle"]:
                     medline = rec["MedlineCitation"]
                     pmid = str(medline["PMID"])
                     records[pmid] = self._extract(medline)
                     self.logger.debug(f"PMID {pmid}: fetched")
-                break
+                return records
 
             except Exception as e:
                 if attempt < max_retries - 1:
                     wait_time = 2 ** attempt
-                    self.logger.warning(f"fetch failed (attempt {attempt + 1}/{max_retries}): {e}, retrying in {wait_time}s")
+                    self.logger.warning(
+                        f"fetch failed for {len(query_ids)} PMID(s) (attempt {attempt + 1}/{max_retries}): "
+                        f"{e}, retrying in {wait_time}s"
+                    )
                     time.sleep(wait_time)
                 else:
-                    self.logger.error(f"fetch failed after {max_retries} attempts: {e}")
-                    raise
-        return records
+                    self.logger.error(f"fetch failed for PMID batch {query_ids}: {e}")
+
+        if len(query_ids) == 1:
+            return {}
+
+        mid = len(query_ids) // 2
+        left = self._fetch_ids(query_ids[:mid], max_retries=max_retries)
+        right = self._fetch_ids(query_ids[mid:], max_retries=max_retries)
+        left.update(right)
+        return left
 
     def _extract(self, medline: dict) -> dict:
         out = {}

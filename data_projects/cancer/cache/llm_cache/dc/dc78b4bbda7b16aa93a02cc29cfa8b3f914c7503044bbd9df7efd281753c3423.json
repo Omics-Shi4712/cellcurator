@@ -1,1 +1,0 @@
-{"sequencing_technology": "snRNA-seq", "perturb_type": "drug(radiotherapy)+drug(temozolomide)+control", "tissue": "patient-derived xenograft", "cancer_type": "glioblastoma", "is_10x_technology": "true", "is_EMT": "", "metastasis_state": "unknown"}

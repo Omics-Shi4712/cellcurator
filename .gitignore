@@ -48,3 +48,10 @@ data_projects/test/*
 !data_projects/test/all_databases.ndjson
 !data_projects/test/test_ids.tsv
 !data_projects/test/sample_info_5gse_testset.json
+
+ claude.md/
+CLAUDE.md
+
+
+.env
+

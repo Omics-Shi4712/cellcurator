@@ -1,1 +1,0 @@
-{"sequencing_technology": "bulk RNA-seq", "perturb_type": "drug(azoxymethane)+drug(dextran sodium sulfate)+control", "tissue": "Colon", "cancer_type": "colitis-associated colorectal cancer", "is_10x_technology": "false", "is_EMT": "", "metastasis_state": "unknown"}

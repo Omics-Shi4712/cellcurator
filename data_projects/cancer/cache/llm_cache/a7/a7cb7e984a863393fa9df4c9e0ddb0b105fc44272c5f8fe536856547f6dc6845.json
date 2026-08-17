@@ -1,1 +1,0 @@
-{"sequencing_technology": "scATAC-seq", "perturb_type": "drug(ceritinib)", "tissue": "lung", "cancer_type": "lung adenocarcinoma", "is_10x_technology": "true", "is_EMT": "true", "metastasis_state": "unknown"}
