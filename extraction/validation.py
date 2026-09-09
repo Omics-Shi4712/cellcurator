@@ -59,10 +59,18 @@ def validate_relationships(result: RelationshipResult, gsm_ids: Iterable[str]) -
 
 
 def make_design_id(gse_id: str, design: ExperimentDesignBase, gsm_ids: Iterable[str]) -> str:
-    """根据 GSE 与完整成员集合生成长期固定的设计 ID，不依赖模型生成的文本字段。"""
+    """根据 GSE、完整成员集合与稳定内容字段生成长期固定的设计 ID。
+
+    成员集合完全相同但语义不同的设计（如同一 multiplexed GSM 经哈希解码
+    归属多个干预臂）必须得到不同 ID，因此把区分性内容字段纳入 hash。
+    这些字段由模型从论文/元数据抽取，与模型生成的自由文本 ID 不同，是可复现的。
+    """
     definition = {
         "gse_id": gse_id,
         "members": sorted(set(gsm_ids)),
+        "subject_model_scope": design.subject_model_scope,
+        "intervention_arm": design.intervention_arm,
+        "time_relationship": design.time_relationship,
     }
     payload = json.dumps(definition, ensure_ascii=False, sort_keys=True,
                          separators=(",", ":")).encode()

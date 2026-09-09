@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import csv
 import json
+import os
+import tempfile
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -17,6 +19,7 @@ from extraction.models import SAMPLE_INFO_COLUMNS, SAMPLE_INFO_NARROW_COLUMNS, N
 from .deepeval_judge import _unknown_without_reason
 from .inputs import ExtractionInputs
 from .pipeline import DESIGN_FIELDS, FACT_FIELDS, card, gse_context
+from .tasks import stable_hash
 
 # 关系块共 14 列（含 Sample ID）；Sample ID 是确定性列，不参与逐格复核，
 # 因此评估列是去掉 Sample ID 的 13 列。顺序与 SAMPLE_INFO_COLUMNS 一致。
@@ -40,6 +43,18 @@ FACTS_COLUMNS = (
     "Cell sorting", "Number of cells in the sample", "Technology", "Age", "Sequencing method",
 )
 DESIGN_LEVEL_COLUMNS = ("Experiment design", "EMT relevance")
+# Step 2 抽取任务整体失败时由 pipeline 生成的占位 unknown 原因短语。
+# 一旦出现这些短语，说明该 GSM 的关系/事实任务整批失败，样本未被抽取，
+# 而不是"来源确实无值"。评审必须识别为应填值，而不是交给 LLM 逐格碰运气。
+# 同步更新时需同时维护 en/zh 两套；来源见 pipeline._unknown_relationship / ._unknown_facts。
+EXTRACTION_FAILURE_PLACEHOLDERS = (
+    "relationship task request failed",
+    "GSM fact extraction failed",
+    "关系字段任务请求失败",
+    "GSM事实抽取失败",
+)
+# 空串 / 裸 unknown 等确定性 flag 的规范修正值：来源确实未记录该字段，写 unknown 时给出统一原因。
+FALLBACK_UNKNOWN_VALUE = "unknown: 该字段证据不足/未记录"
 # 行级逐格复核列 = 关系 13 + facts 9 = 22（spec 写 23 为含 Sample ID 的笔误）。
 # 顺序必须与 SAMPLE_INFO_COLUMNS 一致：facts 块（Sampling time 等）在规范顺序中位于
 # Original response status / Response group 等关系列之前，故不能简单 关系+facts 拼接，
@@ -48,6 +63,10 @@ ROW_EVALUATED_COLUMNS = tuple(
     c for c in SAMPLE_INFO_COLUMNS if c in RELATIONSHIP_COLUMNS + FACTS_COLUMNS
 )
 CELL_AUDIT_SUBDIR = ".sample_info_work/v2/cell_audit"
+# 断点续跑缓存身份的一部分；修改下面任一评审规则/角色文案后必须手动 +1，
+# 否则旧缓存会被误判为仍然有效（同类"手动同步维护"约定见 EXTRACTION_FAILURE_PLACEHOLDERS）：
+# CELL_AUDIT_ROLE(_EN)、_CELL_ISSUES(_EN)、_ROW_RULES(_EN)、_DESIGN_RULES_ZH/_EN。
+CELL_AUDIT_PROMPT_VERSION = 1
 
 
 class CellIssue(StrEnum):
@@ -62,6 +81,9 @@ class CellVerdict(BaseModel):
     issue: CellIssue | None = None
     evidence_source: Literal["gsm_facts", "design_relationship", "design_level"]
     reason: str = ""
+    # flag 时 LLM 依据证据切片给出的建议修正值（可直接替换原单元格）；pass 必须为空。
+    # 向后兼容：旧 rows/*.json 无此字段时解析为 None，融合逻辑按"无修正值"处理。
+    corrected_value: str | None = None
 
 
 class RowAuditCells(BaseModel):
@@ -89,6 +111,20 @@ def _evidence_source(column: str) -> Literal["gsm_facts", "design_relationship",
     return "design_level"
 
 
+def _is_extraction_failure_placeholder(value: str) -> bool:
+    """判断某格是否为 Step 2 抽取任务失败产生的占位 unknown 原因。
+
+    这类占位表示该 GSM 的关系/事实任务整批失败，样本未被抽取，而不是来源
+    确实没有该字段。命中即视为该 GSM 需要重跑，而非"证据不足写 unknown"。
+    """
+    text = value.strip()
+    lowered = text.casefold()
+    for marker in EXTRACTION_FAILURE_PLACEHOLDERS:
+        if marker.casefold() in lowered:
+            return True
+    return False
+
+
 def deterministic_cell_verdict(column: str, value: str) -> AuditedCell | None:
     """对单格应用确定性兜底：空串或裸 unknown（无非空原因）→ 直接 flag；否则 None 交给 LLM。"""
     if value == NONTIMECOURSE_MARKER:
@@ -104,6 +140,16 @@ def deterministic_cell_verdict(column: str, value: str) -> AuditedCell | None:
             issue=CellIssue.SHOULD_BE_UNKNOWN,
             evidence_source=_evidence_source(column),
             reason="单元格值为空串，证据不足时应写 unknown: <具体原因>",
+            corrected_value=FALLBACK_UNKNOWN_VALUE,
+        ), deterministic=True)
+    if _is_extraction_failure_placeholder(value):
+        # 抽取任务失败占位：corrected_value 恒为 None，融合逻辑保持原占位值并标 extraction_failed。
+        return AuditedCell(CellVerdict(
+            cell=column,
+            verdict="flag",
+            issue=CellIssue.SHOULD_HAVE_VALUE,
+            evidence_source=_evidence_source(column),
+            reason="该GSM抽取任务失败，占位值不能代表证据不足；请重跑抽取后复核",
         ), deterministic=True)
     if _unknown_without_reason(value):
         return AuditedCell(CellVerdict(
@@ -112,6 +158,7 @@ def deterministic_cell_verdict(column: str, value: str) -> AuditedCell | None:
             issue=CellIssue.SHOULD_BE_UNKNOWN,
             evidence_source=_evidence_source(column),
             reason="unknown 缺少非空原因，应写 unknown: <具体原因>",
+            corrected_value=FALLBACK_UNKNOWN_VALUE,
         ), deterministic=True)
     return None
 
@@ -187,27 +234,37 @@ _ROW_RULES = """判定原则：
 2. 一个单元格最多标记一个主问题；既找不到证据又写了具体值时归为 unsupported。
 3. 证据切片与列的对应关系：facts 证据切片只用于判断 facts 列（Sampling time ~ Sequencing method）；
    关系证据切片只用于判断关系列（Patient ID ~ Response group category）。
-4. 只对待判定列给出判定；其余列已被确定性规则处理，不要返回。"""
+4. 只对待判定列给出判定；其余列已被确定性规则处理，不要返回。
+5. corrected_value 规则：verdict=pass 时必须为 null。verdict=flag 时依据证据切片给出应填的修正值：
+   证据能支撑具体值就填具体值；证据确实缺失就填 unknown: <具体原因>。修正值必须能直接替换原单元格。"""
 
 _ROW_RULES_EN = """Rules:
 1. Judge only from the evidence slices; never use outside knowledge or guess. When evidence is insufficient, the cell should be `unknown: <specific reason>`.
 2. Mark at most one primary issue per cell; when a cell has both no supporting evidence and a concrete value, use unsupported.
 3. Evidence-to-column mapping: the facts evidence slice is used only for facts columns (Sampling time ~ Sequencing method);
    the relationship evidence slice is used only for relationship columns (Patient ID ~ Response group category).
-4. Return verdicts only for the cells to judge; other cells have already been handled by deterministic rules."""
+4. Return verdicts only for the cells to judge; other cells have already been handled by deterministic rules.
+5. corrected_value rule: must be null when verdict is pass. For a flag, give the value that should fill the cell
+   from the evidence: a concrete value when the evidence supports one, otherwise `unknown: <specific reason>`.
+   It must be ready to replace the original cell directly."""
 
 _DESIGN_RULES_ZH = """判定原则：
 1. 只依据提供的 gse_context、设计描述与成员 GSM 卡片，不使用外部知识、不推测。证据不足时单元格应当 unknown: <具体原因>。
 2. 一个单元格最多标记一个主问题；既找不到证据又写了具体值时归为 unsupported。
-3. Experiment design 应反映设计上下文中的时序、干预臂与配对方式；EMT relevance 只能由明确研究/诱导/抑制/追踪 EMT 的来源支撑，无法判断时应写 unknown。"""
+3. Experiment design 应反映设计上下文中的时序、干预臂与配对方式；EMT relevance 只能由明确研究/诱导/抑制/追踪 EMT 的来源支撑，无法判断时应写 unknown。
+4. corrected_value 规则：verdict=pass 时必须为 null。verdict=flag 时依据证据切片给出应填的修正值，
+   证据能支撑具体值就填具体值；证据确实缺失就填 unknown: <具体原因>。修正值必须能直接替换原单元格。"""
 
 _DESIGN_RULES_EN = """Rules:
 1. Judge only from the supplied gse_context, design description, and member GSM cards; never use outside knowledge or guess. When evidence is insufficient, the cell should be `unknown: <specific reason>`.
 2. Mark at most one primary issue per cell; when a cell has both no supporting evidence and a concrete value, use unsupported.
-3. Experiment design must reflect the timeline, intervention arm, and pairing in the design context; EMT relevance requires an explicit source that studies/induces/inhibits/tracks EMT, and must be `unknown` when unsupported."""
+3. Experiment design must reflect the timeline, intervention arm, and pairing in the design context; EMT relevance requires an explicit source that studies/induces/inhibits/tracks EMT, and must be `unknown` when unsupported.
+4. corrected_value rule: must be null when verdict is pass. For a flag, give the value that should fill the cell
+   from the evidence: a concrete value when the evidence supports one, otherwise `unknown: <specific reason>`.
+   It must be ready to replace the original cell directly."""
 
-_OUTPUT_SCHEMA_ZH = '输出：{{"cells":[{{"cell":"<列名>","verdict":"pass"|"flag","issue":"unsupported"|"should_be_unknown"|"should_have_value"|null,"evidence_source":"gsm_facts"|"design_relationship"|"design_level","reason":"<原因>"}}]}}。verdict=pass 时 issue 为 null。必须覆盖待判定列，不多不少。'
-_OUTPUT_SCHEMA_EN = 'Output: {{"cells":[{{"cell":"<column>","verdict":"pass"|"flag","issue":"unsupported"|"should_be_unknown"|"should_have_value"|null,"evidence_source":"gsm_facts"|"design_relationship"|"design_level","reason":"<reason>"}}]}}. Set issue to null when verdict is pass. Cover exactly the cells to judge, no more and no fewer.'
+_OUTPUT_SCHEMA_ZH = '输出：{{"cells":[{{"cell":"<列名>","verdict":"pass"|"flag","issue":"unsupported"|"should_be_unknown"|"should_have_value"|null,"evidence_source":"gsm_facts"|"design_relationship"|"design_level","reason":"<原因>","corrected_value":"<修正值>"|null}}]}}。verdict=pass 时 issue 与 corrected_value 为 null。必须覆盖待判定列，不多不少。'
+_OUTPUT_SCHEMA_EN = 'Output: {{"cells":[{{"cell":"<column>","verdict":"pass"|"flag","issue":"unsupported"|"should_be_unknown"|"should_have_value"|null,"evidence_source":"gsm_facts"|"design_relationship"|"design_level","reason":"<reason>","corrected_value":"<corrected value>"|null}}]}}. Set issue and corrected_value to null when verdict is pass. Cover exactly the cells to judge, no more and no fewer.'
 
 
 def _json(value: Any) -> str:
@@ -291,6 +348,7 @@ class RowAudit:
     cells: list[AuditedCell]
     error: str | None = None
     missing_cells: list[str] = field(default_factory=list)
+    cache_key: str | None = None
 
 
 def _extract_json(text: str) -> Any:
@@ -366,6 +424,7 @@ class DesignAudit:
     cells: list[AuditedCell]
     error: str | None = None
     missing_cells: list[str] = field(default_factory=list)
+    cache_key: str | None = None
 
 
 def run_design_audit(gse: str, design_id: str, design_rows: Sequence[dict[str, str]],
@@ -403,6 +462,64 @@ def run_design_audit(gse: str, design_id: str, design_rows: Sequence[dict[str, s
     return DesignAudit(gse, design_id, status, ordered, error, missing)
 
 
+def run_row_audit_resumable(row: dict[str, str], inputs: ExtractionInputs, llm: CellAuditLLM, base: Path, *,
+                            language: str = "zh", paper_briefs: Sequence[dict[str, str]] | None = None,
+                            model_name: str = "unknown") -> RowAudit:
+    """行级评审的断点续跑包装：证据切片不变时命中磁盘缓存，跳过 LLM 调用。"""
+    try:
+        context = row_audit_context(row, inputs, paper_briefs=paper_briefs)
+    except Exception as exc:
+        return RowAudit(row["Source dataset"], row["Experiment design ID"], row["Sample ID"],
+                        "uncertain", [], error=f"行级逐格评审失败：{exc}")
+    key = _cache_key(context, ROW_EVALUATED_COLUMNS, language=language, model_name=model_name)
+    path = _row_result_path(base, row["Source dataset"], row["Experiment design ID"], row["Sample ID"])
+    cached = _load_cached_row_audit(path, key)
+    if cached is not None:
+        return cached
+    audit = run_row_audit(row, inputs, llm, language=language, paper_briefs=paper_briefs)
+    audit.cache_key = key
+    if audit.status in ("pass", "flag"):
+        _atomic_write_json(path, {
+            "source_dataset": audit.source_dataset,
+            "experiment_design_id": audit.experiment_design_id,
+            "sample_id": audit.sample_id,
+            "status": audit.status,
+            "error": audit.error,
+            "missing_cells": audit.missing_cells,
+            "cells": [cell.to_dict() for cell in audit.cells],
+            "cache_key": audit.cache_key,
+        })
+    return audit
+
+
+def run_design_audit_resumable(gse: str, design_id: str, design_rows: Sequence[dict[str, str]],
+                               inputs: ExtractionInputs, llm: CellAuditLLM, base: Path, *,
+                               language: str = "zh", model_name: str = "unknown") -> DesignAudit:
+    """设计级评审的断点续跑包装：证据切片不变时命中磁盘缓存，跳过 LLM 调用。"""
+    try:
+        context = design_audit_context(gse, design_id, design_rows, inputs)
+    except Exception as exc:
+        return DesignAudit(gse, design_id, "uncertain", [], error=f"设计级评审失败：{exc}")
+    key = _cache_key(context, DESIGN_LEVEL_COLUMNS, language=language, model_name=model_name)
+    path = _design_result_path(base, gse, design_id)
+    cached = _load_cached_design_audit(path, key)
+    if cached is not None:
+        return cached
+    audit = run_design_audit(gse, design_id, design_rows, inputs, llm, language=language)
+    audit.cache_key = key
+    if audit.status in ("pass", "flag"):
+        _atomic_write_json(path, {
+            "source_dataset": audit.source_dataset,
+            "experiment_design_id": audit.experiment_design_id,
+            "status": audit.status,
+            "error": audit.error,
+            "missing_cells": audit.missing_cells,
+            "cells": [cell.to_dict() for cell in audit.cells],
+            "cache_key": audit.cache_key,
+        })
+    return audit
+
+
 from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
@@ -417,9 +534,75 @@ def _safe_component(value: str) -> str:
     return value
 
 
+def _row_result_path(base: Path, gse: str, design_id: str, gsm: str) -> Path:
+    """行级评审结果落盘路径；同一路径既是最终交付物也是断点续跑缓存。"""
+    return base / "rows" / _safe_component(gse) / _safe_component(design_id) / f"{_safe_component(gsm)}.json"
+
+
+def _design_result_path(base: Path, gse: str, design_id: str) -> Path:
+    """设计级评审结果落盘路径；同一路径既是最终交付物也是断点续跑缓存。"""
+    return base / "designs" / _safe_component(gse) / f"{_safe_component(design_id)}.json"
+
+
+def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
+    """先写同目录临时文件再原子替换，避免进程中断留下半份 JSON（比照 tasks.py._atomic_write）。"""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, raw = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
+    temp = Path(raw)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(payload, handle, ensure_ascii=False, indent=2)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temp, path)
+    finally:
+        temp.unlink(missing_ok=True)
+
+
+def _cache_key(context: dict[str, Any], columns: Sequence[str], *, language: str, model_name: str) -> str:
+    """断点续跑缓存身份：证据切片/候选值变化、评审规则版本升级都会让哈希改变而自动失效。"""
+    return stable_hash({
+        "context": context, "columns": list(columns), "language": language,
+        "model": model_name, "prompt_version": CELL_AUDIT_PROMPT_VERSION,
+    })
+
+
+def _load_cached_row_audit(path: Path, cache_key: str) -> RowAudit | None:
+    """读取并校验行级续跑缓存；任一身份或状态不匹配都视为缓存未命中，绝不抛异常。"""
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        if payload.get("cache_key") != cache_key or payload.get("status") not in ("pass", "flag"):
+            return None
+        cells = [AuditedCell(CellVerdict.model_validate({k: v for k, v in cell.items() if k != "deterministic"}),
+                             deterministic=cell.get("deterministic", False))
+                for cell in payload["cells"]]
+        return RowAudit(payload["source_dataset"], payload["experiment_design_id"], payload["sample_id"],
+                        payload["status"], cells, payload.get("error"), payload.get("missing_cells", []),
+                        cache_key=cache_key)
+    except (OSError, ValueError, KeyError, json.JSONDecodeError):
+        return None
+
+
+def _load_cached_design_audit(path: Path, cache_key: str) -> DesignAudit | None:
+    """读取并校验设计级续跑缓存；任一身份或状态不匹配都视为缓存未命中，绝不抛异常。"""
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        if payload.get("cache_key") != cache_key or payload.get("status") not in ("pass", "flag"):
+            return None
+        cells = [AuditedCell(CellVerdict.model_validate({k: v for k, v in cell.items() if k != "deterministic"}),
+                             deterministic=cell.get("deterministic", False))
+                for cell in payload["cells"]]
+        return DesignAudit(payload["source_dataset"], payload["experiment_design_id"],
+                           payload["status"], cells, payload.get("error"), payload.get("missing_cells", []),
+                           cache_key=cache_key)
+    except (OSError, ValueError, KeyError, json.JSONDecodeError):
+        return None
+
+
 def _issue_breakdown(counts: Counter[str]) -> dict[str, int]:
-    """issue 计数降序前过滤 None 键：flag 格可能携带 issue=None，排序时会崩。"""
-    return dict(sorted((k, v) for k, v in counts.items() if k is not None))
+    """issue 计数降序排序；issue=None（未分类）的 flag 归为 flag_unclassified，不丢弃。"""
+    renamed = {("flag_unclassified" if key is None else key): value for key, value in counts.items()}
+    return dict(sorted(renamed.items()))
 
 
 def write_cell_audit_outputs(row_audits: Sequence[RowAudit], design_audits: Sequence[DesignAudit],
@@ -442,10 +625,10 @@ def write_cell_audit_outputs(row_audits: Sequence[RowAudit], design_audits: Sequ
         gse_dir = _safe_component(audit.source_dataset)
         design_dir = _safe_component(audit.experiment_design_id)
         sample_file = f"{_safe_component(audit.sample_id)}.json"
-        row_dir = base / "rows" / gse_dir / design_dir
-        row_dir.mkdir(parents=True, exist_ok=True)
+        row_path = _row_result_path(base, audit.source_dataset, audit.experiment_design_id, audit.sample_id)
         evidence_path = f"{CELL_AUDIT_SUBDIR}/rows/{gse_dir}/{design_dir}/{sample_file}"
-        (row_dir / sample_file).write_text(json.dumps({
+        row_path.parent.mkdir(parents=True, exist_ok=True)
+        row_path.write_text(json.dumps({
             "source_dataset": audit.source_dataset,
             "experiment_design_id": audit.experiment_design_id,
             "sample_id": audit.sample_id,
@@ -453,6 +636,7 @@ def write_cell_audit_outputs(row_audits: Sequence[RowAudit], design_audits: Sequ
             "error": audit.error,
             "missing_cells": audit.missing_cells,
             "cells": [cell.to_dict() for cell in audit.cells],
+            "cache_key": audit.cache_key,
         }, ensure_ascii=False, indent=2), encoding="utf-8")
         if audit.status == "uncertain":
             uncertain_rows.append({
@@ -478,16 +662,17 @@ def write_cell_audit_outputs(row_audits: Sequence[RowAudit], design_audits: Sequ
     for audit in design_audits:
         gse_dir = _safe_component(audit.source_dataset)
         design_dir = _safe_component(audit.experiment_design_id)
-        design_root = base / "designs" / gse_dir
-        design_root.mkdir(parents=True, exist_ok=True)
+        design_path = _design_result_path(base, audit.source_dataset, audit.experiment_design_id)
         design_evidence_path = f"{CELL_AUDIT_SUBDIR}/designs/{gse_dir}/{design_dir}.json"
-        (design_root / f"{design_dir}.json").write_text(json.dumps({
+        design_path.parent.mkdir(parents=True, exist_ok=True)
+        design_path.write_text(json.dumps({
             "source_dataset": audit.source_dataset,
             "experiment_design_id": audit.experiment_design_id,
             "status": audit.status,
             "error": audit.error,
             "missing_cells": audit.missing_cells,
             "cells": [cell.to_dict() for cell in audit.cells],
+            "cache_key": audit.cache_key,
         }, ensure_ascii=False, indent=2), encoding="utf-8")
         for cell in audit.cells:
             if cell.verdict.verdict == "flag":
@@ -616,6 +801,156 @@ def write_narrow_quality_table(source_csv: Path, output_csv: Path) -> None:
         writer.writerows(narrow_rows)
 
 
+ACTION_SUMMARY_COLUMN = "Action summary"
+# action → 汇总列文案（顺序即汇总列显示顺序）。
+_ACTION_LABELS = {"corrected": "已修正", "extraction_failed": "抽取失败", "needs_review": "需复核"}
+_CHANGE_COLUMNS = [
+    "source_dataset", "experiment_design_id", "sample_id", "cell", "issue",
+    "evidence_source", "original_value", "corrected_value", "action", "reason",
+]
+
+
+def _merged_action(cell: AuditedCell, original: str) -> str | None:
+    """按 issue/占位/修正值判定融合动作：corrected / extraction_failed / needs_review / None（不改）。
+
+    - pass → None；issue=None → needs_review；
+    - should_have_value + 抽取失败占位 → extraction_failed（保持原占位值，不重抽）；
+    - flag 但无修正值（旧 JSON / LLM 未给）→ needs_review，不自动改。
+    """
+    verdict = cell.verdict
+    if verdict.verdict == "pass":
+        return None
+    if verdict.issue is None:
+        return "needs_review"
+    if verdict.issue == CellIssue.SHOULD_HAVE_VALUE and _is_extraction_failure_placeholder(original):
+        return "extraction_failed"
+    if verdict.corrected_value is None or not verdict.corrected_value.strip():
+        return "needs_review"
+    return "corrected"
+
+
+def _merged_display(cell: AuditedCell | None, original: str) -> str:
+    """渲染融合格：所有参与评审的列都融合显示 `原值 => 评审结果`；未评审列保持原值。
+
+    - pass：`原值 => ✅`
+    - flag：`原值 => ❌ [issue] 原因（证据来源：xxx）`
+    """
+    if cell is None:
+        return original
+    verdict = cell.verdict
+    if verdict.verdict == "pass":
+        return f"{original} => ✅"
+    # flag 分支：显示完整评审信息（类似 QUALITY 行的格式）
+    issue = verdict.issue.value if verdict.issue else "flag"
+    reason = verdict.reason or "未提供原因"
+    evidence_source = verdict.evidence_source or "unknown"
+    return f"{original} => ❌ [{issue}] {reason}（证据来源：{evidence_source}）"
+
+
+def _action_summary(counts: Counter[str]) -> str:
+    """把 action 计数渲染为 `已修正 N / 抽取失败 N / 需复核 N`，无 flag 时返回空串。"""
+    parts = [f"{_ACTION_LABELS[action]} {counts[action]}"
+             for action in ("corrected", "extraction_failed", "needs_review")
+             if counts[action]]
+    return " / ".join(parts)
+
+
+def _change_row(gse: str, design_id: str, sample_id: str, column: str,
+                cell: AuditedCell, original: str, action: str) -> dict[str, str]:
+    verdict = cell.verdict
+    return {
+        "source_dataset": gse,
+        "experiment_design_id": design_id,
+        "sample_id": sample_id,
+        "cell": column,
+        "issue": verdict.issue.value if verdict.issue else "",
+        "evidence_source": verdict.evidence_source,
+        "original_value": original,
+        "corrected_value": verdict.corrected_value or "",
+        "action": action,
+        "reason": verdict.reason,
+    }
+
+
+def write_merged_table(rows: Sequence[dict[str, str]], row_audits: Sequence[RowAudit],
+                       design_audits: Sequence[DesignAudit],
+                       output_dir: Path) -> tuple[Path, Path, Path]:
+    """产出表格2：融合宽表 + 窄版融合表 + 修改明细长表，返回 (宽表, 窄表, 明细) 路径。
+
+        - 宽表：每行一个 GSM（不再交错 QUALITY 行），主表列 + 末尾 `Action summary` 汇总列；
+            flag 格按 §5 融合规则渲染为单格合并文本：`原值 => 评审结果/元信息`。
+    - 窄版：从宽表裁切 SAMPLE_INFO_NARROW_COLUMNS，与现有窄表对称。
+    - 明细：只含 flag 格，逐格前后对照（extraction_failed / needs_review 的 corrected_value 为空）。
+    本函数只产出建议层文件，绝不回写正式主表。
+    """
+    base = Path(output_dir) / CELL_AUDIT_SUBDIR
+    base.mkdir(parents=True, exist_ok=True)
+    row_by_key = {(a.source_dataset, a.experiment_design_id, a.sample_id): a for a in row_audits}
+    design_by_key = {(a.source_dataset, a.experiment_design_id): a for a in design_audits}
+    # 设计级原始值取该设计首行（设计内共享）。
+    design_first_value: dict[tuple[str, str], dict[str, str]] = {}
+    for row in rows:
+        design_first_value.setdefault(
+            (row["Source dataset"], row["Experiment design ID"]),
+            {c: row.get(c, "") for c in DESIGN_LEVEL_COLUMNS},
+        )
+
+    fieldnames = [*SAMPLE_INFO_COLUMNS, ACTION_SUMMARY_COLUMN]
+    merged_rows: list[dict[str, str]] = []
+    changes: list[dict[str, str]] = []
+    for row in rows:
+        gse, design_id, gsm = row["Source dataset"], row["Experiment design ID"], row["Sample ID"]
+        audit = row_by_key.get((gse, design_id, gsm))
+        design = design_by_key.get((gse, design_id))
+        counts: Counter[str] = Counter()
+        out: dict[str, str] = {}
+        for column in SAMPLE_INFO_COLUMNS:
+            original = row.get(column, "")
+            if column in ROW_EVALUATED_COLUMNS:
+                cell = next((c for c in audit.cells if c.verdict.cell == column), None) if audit else None
+            elif column in DESIGN_LEVEL_COLUMNS:
+                cell = next((c for c in design.cells if c.verdict.cell == column), None) if design else None
+            else:
+                cell = None
+            out[column] = _merged_display(cell, original)
+            if cell is not None:
+                action = _merged_action(cell, original)
+                if action is not None:
+                    counts[action] += 1
+                    if column not in DESIGN_LEVEL_COLUMNS:
+                        changes.append(_change_row(gse, design_id, gsm, column, cell, original, action))
+        out[ACTION_SUMMARY_COLUMN] = _action_summary(counts)
+        merged_rows.append(out)
+    # 设计级 flag 格：每个设计一行（sample_id 为空），避免按 GSM 重复进明细。
+    for audit in design_audits:
+        key = (audit.source_dataset, audit.experiment_design_id)
+        originals = design_first_value.get(key, {})
+        for cell in audit.cells:
+            if cell.verdict.verdict != "flag":
+                continue
+            column = cell.verdict.cell
+            action = _merged_action(cell, originals.get(column, ""))
+            changes.append(_change_row(audit.source_dataset, audit.experiment_design_id, "",
+                                       column, cell, originals.get(column, ""), action or ""))
+
+    wide_path = base / "table_with_quality_merged.csv"
+    with wide_path.open("w", newline="", encoding="utf-8-sig") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fieldnames)
+        writer.writeheader()
+        writer.writerows(merged_rows)
+
+    narrow_path = Path(output_dir) / "sample_info_narrow_merged.csv"
+    write_narrow_quality_table(wide_path, narrow_path)
+
+    changes_path = base / "merged_changes.csv"
+    with changes_path.open("w", newline="", encoding="utf-8-sig") as handle:
+        writer = csv.DictWriter(handle, fieldnames=_CHANGE_COLUMNS)
+        writer.writeheader()
+        writer.writerows(changes)
+
+    return wide_path, narrow_path, changes_path
+
+
 
 def read_table_rows(path: Path) -> list[dict[str, str]]:
     """读主表 CSV 为行字典；字符串统一去空格。"""
@@ -637,17 +972,25 @@ def run_cell_audit(rows: Sequence[dict[str, str]], inputs: ExtractionInputs, llm
                    output_dir: Path, model_name: str | None = None, max_concurrency: int = 1,
                    language: str = "zh",
                    paper_briefs: dict[str, Sequence[dict[str, str]]] | None = None) -> Path:
-    """对主表全部行 + 全部 include 设计执行逐格复核并落盘，返回 report.json 路径。"""
+    """对主表全部行 + 全部 include 设计执行逐格复核并落盘，返回 report.json 路径。
+
+    行/设计结果一旦得出 pass/flag 即刻落盘，并作为断点续跑缓存：对同一 output_dir 重跑时，
+    证据切片、候选值、评审规则版本均未变化的行/设计会跳过 LLM 调用直接复用（uncertain 会重试）。
+    """
     if max_concurrency < 1:
         raise ValueError("max_concurrency must be at least 1")
+    resolved_model_name = model_name or getattr(llm, "model_name", None) or "unknown"
+    base = Path(output_dir) / CELL_AUDIT_SUBDIR
     design_audits = [
-        run_design_audit(gse, design_id, group, inputs, llm, language=language)
+        run_design_audit_resumable(gse, design_id, group, inputs, llm, base,
+                                   language=language, model_name=resolved_model_name)
         for (gse, design_id), group in _group_designs(rows).items()
     ]
 
     def execute(row: dict[str, str]) -> RowAudit:
         briefs = paper_briefs.get(row["Source dataset"]) if isinstance(paper_briefs, dict) else None
-        return run_row_audit(row, inputs, llm, language=language, paper_briefs=briefs)
+        return run_row_audit_resumable(row, inputs, llm, base, language=language,
+                                       paper_briefs=briefs, model_name=resolved_model_name)
 
     if max_concurrency == 1 or len(rows) <= 1:
         row_audits = [execute(row) for row in rows]
@@ -656,7 +999,7 @@ def run_cell_audit(rows: Sequence[dict[str, str]], inputs: ExtractionInputs, llm
             row_audits = list(pool.map(execute, rows))
     report_path = write_cell_audit_outputs(
         row_audits, design_audits, output_dir,
-        model_name=model_name or getattr(llm, "model_name", None) or "unknown",
+        model_name=resolved_model_name,
         language=language,
     )
     write_quality_table(rows, row_audits, design_audits, output_dir, language=language)
@@ -664,4 +1007,5 @@ def run_cell_audit(rows: Sequence[dict[str, str]], inputs: ExtractionInputs, llm
         output_dir / CELL_AUDIT_SUBDIR / "table_with_quality.csv",
         output_dir / "sample_info_narrow_with_quality.csv",
     )
+    write_merged_table(rows, row_audits, design_audits, output_dir)
     return report_path

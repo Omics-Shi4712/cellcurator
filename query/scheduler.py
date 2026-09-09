@@ -41,7 +41,16 @@ def load_ids(tsv_path: str | Path, pubmed_id_col: str = "pubmed_id", geo_id_col:
     all_geo_ids: List[str] = df[geo_id_col].dropna().unique().tolist()
     gse_ids = [id for id in all_geo_ids if id.startswith("GSE")]
     gsm_ids = [id for id in all_geo_ids if id.startswith("GSM")]
-    pubmed_ids: List[int] = df[pubmed_id_col].dropna().astype(int).unique().tolist()
+    # pubmed_id 列可能形如 "35427494/36065294"（/ 分隔的多个 PMID 同属一个样本）。
+    # 展开为独立 PMID 后统一去重、排序，保证 int 转换与后续逐条 elink 查询兼容。
+    pubmed_ids: List[int] = sorted(
+        {
+            int(part)
+            for cell in df[pubmed_id_col].dropna()
+            for part in str(cell).split("/")
+            if part.strip()
+        }
+    )
     return gse_ids, gsm_ids, pubmed_ids, df
 
 

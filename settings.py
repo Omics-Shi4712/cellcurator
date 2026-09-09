@@ -1,5 +1,5 @@
-NCBI_API_KEY = ""
-NCBI_EMAIL = ""
+NCBI_API_KEY = "c1ffbda3e2a732be65b3765439072419be08"
+NCBI_EMAIL = "zhouzihong3239@gmail.com"
 
 
 # gse_cache = Path(__file__).parent.parent / "test" / "gse_cache.json"

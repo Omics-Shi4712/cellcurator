@@ -21,6 +21,8 @@ class ExtractionInputs:
     official_gsms: dict[str, tuple[str, ...]]
     entry_paths: dict[str, tuple[str, ...]]
     pubmed_cache: dict[str, dict[str, Any]] = field(default_factory=dict)
+    original_gse_mapping: dict[str, str] = field(default_factory=dict)  # processed_gse -> original_entry_gse
+
 
 
 def _json(path: Path) -> dict[str, Any]:
@@ -43,7 +45,7 @@ def resolve_gse_ids(mapping_path: Path, explicit_ids: Sequence[str] | None = Non
         return sorted({str(row.get("gse_id") or "").strip() for row in reader if row.get("gse_id")})
 
 
-def load_extraction_inputs(cache_dir: Path, gse_ids: Sequence[str]) -> ExtractionInputs:
+def load_extraction_inputs(cache_dir: Path, gse_ids: Sequence[str], gse_original_overrides: dict[str, str] | None = None) -> ExtractionInputs:
     """加载缓存，并把 SuperSeries 展开到真正包含官方 GSM 的叶子 GSE。"""
     gse_cache = _json(cache_dir / "gse_cache.json")
     gsm_cache = _json(cache_dir / "gsm_cache.json")
@@ -88,4 +90,21 @@ def load_extraction_inputs(cache_dir: Path, gse_ids: Sequence[str]) -> Extractio
         if missing_gsm:
             raise ValueError(f"GSM cache is missing official samples: {', '.join(missing_gsm)}")
         official[gse] = ids
-    return ExtractionInputs(tuple(sorted(paths)), entries, gse_cache, gsm_cache, official, paths, pubmed_cache)
+
+    # 构建 original_gse_mapping: 处理的叶子 GSE -> 原始入口 GSE
+    # paths[leaf_gse] = (entry_gse, ..., parent_gse, leaf_gse)
+    # 如果路径长度 > 1，说明是超系列展开，第一个元素是入口超系列
+    # 如果路径长度 == 1，说明本身就是叶子，没有展开
+    original_gse_mapping = {}
+    for leaf_gse, path in paths.items():
+        if len(path) > 1:
+            original_gse_mapping[leaf_gse] = path[0]
+        else:
+            original_gse_mapping[leaf_gse] = leaf_gse
+    # mapping.csv中的original_gse_id优先：当输入已是子系列时树遍历无法推断超系列
+    if gse_original_overrides:
+        for gse, original in gse_original_overrides.items():
+            if gse in original_gse_mapping and original:
+                original_gse_mapping[gse] = original
+
+    return ExtractionInputs(tuple(sorted(paths)), entries, gse_cache, gsm_cache, official, paths, pubmed_cache, original_gse_mapping)

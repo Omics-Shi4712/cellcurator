@@ -44,6 +44,7 @@ Examples
 """
 
 import argparse
+import contextlib
 import sys
 import time
 from pathlib import Path
@@ -62,6 +63,25 @@ from query.scheduler import (
 )
 from query.geo_query import GEO_Solver
 import settings
+
+
+class Tee:
+    def __init__(self, *streams):
+        self.streams = streams
+
+    def write(self, data):
+        for stream in self.streams:
+            stream.write(data)
+
+    def flush(self):
+        for stream in self.streams:
+            try:
+                stream.flush()
+            except Exception:
+                pass
+
+    def isatty(self):
+        return any(getattr(stream, "isatty", lambda: False)() for stream in self.streams)
 
 
 def parse_args() -> argparse.Namespace:
@@ -199,76 +219,83 @@ def run(args: argparse.Namespace) -> None:
     stages = _validate_stages(args.stages)
     use_cache = not args.no_cache
 
-    print("=" * 60)
-    print("CellCurator metadata pipeline")
-    print(f"  Project   : {project_dir}")
-    print(f"  Input TSV : {tsv_path}")
-    print(f"  Cache dir : {cache_dir}")
-    print(f"  Output dir: {output_dir}")
-    print(f"  Stages    : {', '.join(stages)}")
-    print(f"  Cache     : {'warm (reuse existing)' if use_cache else 'disabled (full live fetch)'}")
-    print(f"  Workers   : GEO={args.geo_workers}, PubMed={args.pubmed_workers}, batch={args.pubmed_batch}")
-    print("=" * 60)
-
-    gse_ids, gsm_ids, pubmed_ids, id_df = load_ids(tsv_path, pubmed_id_col=args.pubmed_id_col, geo_id_col=args.geo_id_col)
-    print(f"\n[Input] {len(gse_ids)} GSE  |  {len(gsm_ids)} GSM  |  {len(pubmed_ids)} PubMed IDs loaded")
-
     logger = _setup_logger("geo_solver", log_path)
-    solver = GEO_Solver(
-        gse_cache_path=(gse_cache_path if use_cache and gse_cache_path.exists() else None),
-        gem_cache_path=(gsm_cache_path  if use_cache and gsm_cache_path.exists()  else None),
-        srx_srr_cache_path=(srx_srr_cache_path if use_cache and srx_srr_cache_path.exists() else None),
-        logger=logger,
-    )
-    print(f"[Cache]   {len(solver.cache_gse)} GSE  |  {len(solver.cache_gsm)} GSM records pre-loaded\n")
 
-    t_total = time.time()
+    # Mirror terminal output to the log file as well.
+    with open(log_path, "a", encoding="utf-8") as log_file, \
+            contextlib.redirect_stdout(Tee(sys.stdout, log_file)), \
+            contextlib.redirect_stderr(Tee(sys.stderr, log_file)):
+        print("=" * 60)
+        print("CellCurator metadata pipeline")
+        print(f"  Project   : {project_dir}")
+        print(f"  Input TSV : {tsv_path}")
+        print(f"  Cache dir : {cache_dir}")
+        print(f"  Output dir: {output_dir}")
+        print(f"  Stages    : {', '.join(stages)}")
+        print(f"  Cache     : {'warm (reuse existing)' if use_cache else 'disabled (full live fetch)'}")
+        print(f"  Workers   : GEO={args.geo_workers}, PubMed={args.pubmed_workers}, batch={args.pubmed_batch}")
+        print("=" * 60)
 
-    if "gse" in stages:
-        print("\n--- Stage 1/4: GSE download ---")
-        t0 = time.time()
-        gse_downloader(solver, gse_ids, gsm_ids, pubmed_ids, gse_cache_path)
-        print(f"[Stage 1 done in {time.time() - t0:.1f}s]")
+        gse_ids, gsm_ids, pubmed_ids, id_df = load_ids(tsv_path, pubmed_id_col=args.pubmed_id_col, geo_id_col=args.geo_id_col)
+        print(f"\n[Input] {len(gse_ids)} GSE  |  {len(gsm_ids)} GSM  |  {len(pubmed_ids)} PubMed IDs loaded")
 
-    if "gsm" in stages:
-        print("\n--- Stage 2/4: GSM download ---")
-        t0 = time.time()
-        gsm_downloader(solver, gsm_cache_path)
-        print(f"[Stage 2 done in {time.time() - t0:.1f}s]")
-
-    if "pubmed" in stages:
-        print("\n--- Stage 3/4: PubMed download ---")
-        t0 = time.time()
-        pubmed_downloader(
-            solver,
-            pubmed_cache_path=(pubmed_cache_path if use_cache else None),
-            pubmed_save_path=pubmed_cache_path,
+        solver = GEO_Solver(
+            gse_cache_path=(gse_cache_path if use_cache and gse_cache_path.exists() else None),
+            gem_cache_path=(gsm_cache_path  if use_cache and gsm_cache_path.exists() else None),
+            srx_srr_cache_path=(srx_srr_cache_path if use_cache and srx_srr_cache_path.exists() else None),
+            logger=logger,
         )
-        print(f"[Stage 3 done in {time.time() - t0:.1f}s]")
 
-    if "srx_srr" in stages:
-        print("\n--- Stage 4/4: SRX/SRR download ---")
-        t0 = time.time()
-        srx_srr_downloader(solver, srx_srr_cache_path)
-        print(f"[Stage 4 done in {time.time() - t0:.1f}s]")
+        print(f"[Cache]   {len(solver.cache_gse)} GSE  |  {len(solver.cache_gsm)} GSM records pre-loaded\n")
 
-    
+        t_total = time.time()
 
-    # Always write the mapping if GSE stage ran (or cache was loaded)
-    print("\n=== Writing final mapping ===")
-    mapping_df = solver.get_mapping_df(id_df=id_df, pubmed_id_col=args.pubmed_id_col, geo_id_col=args.geo_id_col)
-    mapping_df.to_csv(mapping_save_path, index=False)
-    print(f"Rows: {len(mapping_df)}, Unique GSEs: {mapping_df['gse_id'].nunique()}")
-    print(f"Saved → {mapping_save_path}")
+        if "gse" in stages:
+            print("\n--- Stage 1/4: GSE download ---")
+            t0 = time.time()
+            gse_downloader(solver, gse_ids, gsm_ids, pubmed_ids, gse_cache_path)
+            print(f"[Stage 1 done in {time.time() - t0:.1f}s]")
 
-    print("\n" + "=" * 60)
-    print(f"Pipeline complete in {time.time() - t_total:.1f}s")
-    print(f"  GSE cache   : {gse_cache_path}")
-    print(f"  GSM cache   : {gsm_cache_path}")
-    print(f"  PubMed cache: {pubmed_cache_path}")
-    print(f"  Mapping     : {mapping_save_path}")
-    print(f"  Log         : {log_path}")
-    print("=" * 60)
+        if "gsm" in stages:
+            print("\n--- Stage 2/4: GSM download ---")
+            t0 = time.time()
+            gsm_downloader(solver, gsm_cache_path)
+            print(f"[Stage 2 done in {time.time() - t0:.1f}s]")
+
+        if "pubmed" in stages:
+            print("\n--- Stage 3/4: PubMed download ---")
+            t0 = time.time()
+            pubmed_downloader(
+                solver,
+                pubmed_cache_path=(pubmed_cache_path if use_cache else None),
+                pubmed_save_path=pubmed_cache_path,
+            )
+            print(f"[Stage 3 done in {time.time() - t0:.1f}s]")
+
+        if "srx_srr" in stages:
+            print("\n--- Stage 4/4: SRX/SRR download ---")
+            t0 = time.time()
+            srx_srr_downloader(solver, srx_srr_cache_path)
+            print(f"[Stage 4 done in {time.time() - t0:.1f}s]")
+
+        
+
+        # Always write the mapping if GSE stage ran (or cache was loaded)
+        print("\n=== Writing final mapping ===")
+        mapping_df = solver.get_mapping_df(id_df=id_df, pubmed_id_col=args.pubmed_id_col, geo_id_col=args.geo_id_col)
+        mapping_df.to_csv(mapping_save_path, index=False)
+        print(f"Rows: {len(mapping_df)}, Unique GSEs: {mapping_df['gse_id'].nunique()}")
+        print(f"Saved → {mapping_save_path}")
+
+        print("\n" + "=" * 60)
+        print(f"Pipeline complete in {time.time() - t_total:.1f}s")
+        print(f"  GSE cache   : {gse_cache_path}")
+        print(f"  GSM cache   : {gsm_cache_path}")
+        print(f"  PubMed cache: {pubmed_cache_path}")
+        print(f"  Mapping     : {mapping_save_path}")
+        print(f"  Log         : {log_path}")
+        print("=" * 60)
+    return
 
 
 if __name__ == "__main__":
