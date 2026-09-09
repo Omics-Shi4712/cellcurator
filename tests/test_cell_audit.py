@@ -131,7 +131,8 @@ def test_audited_cell_to_dict_adds_deterministic_flag():
     )
     assert cell.to_dict() == {
         "cell": "Patient ID", "verdict": "flag", "issue": "should_be_unknown",
-        "evidence_source": "design_relationship", "reason": "r", "deterministic": True,
+        "evidence_source": "design_relationship", "reason": "r", "corrected_value": None,
+        "deterministic": True,
     }
 
 
@@ -614,7 +615,7 @@ def test_write_outputs_marks_deterministic_flag_cells(tmp_path):
 
 
 def test_write_outputs_handles_flag_with_null_issue(tmp_path):
-    # verdict=flag 且 issue=None 是 schema 合法响应；排序 issue 分布时应过滤 None 键。
+    # verdict=flag 且 issue=None 是 schema 合法响应；by_issue 中归为 flag_unclassified。
     row_audits = [RowAudit("GSE1", "GSE1_D1", "GSM1", "flag", [
         AuditedCell(CellVerdict(cell="Sampling time", verdict="flag", issue=None,
                                 evidence_source="gsm_facts", reason="r")),
@@ -624,7 +625,7 @@ def test_write_outputs_handles_flag_with_null_issue(tmp_path):
     base = tmp_path / CELL_AUDIT_SUBDIR
     payload = json.loads(report.read_text(encoding="utf-8"))
     assert not (base / "summary.md").exists()
-    assert payload["summary"]["by_issue"] == {"should_be_unknown": 1}
+    assert payload["summary"]["by_issue"] == {"flag_unclassified": 1, "should_be_unknown": 1}
     assert any(item["issue"] is None for item in payload["flagged_cells"])
 
 
@@ -711,6 +712,36 @@ def test_deterministic_nontimecourse_marker_is_pass():
     assert hit.deterministic
 
 
+@pytest.mark.parametrize("value", [
+    "unknown: relationship task request failed",
+    "unknown: GSM fact extraction failed",
+    "unknown: 关系字段任务请求失败",
+    "unknown: GSM事实抽取失败",
+])
+def test_deterministic_extraction_failure_placeholder_is_flag(value):
+    hit = deterministic_cell_verdict("Cancer subtype recorded in the data source", value)
+    assert hit is not None
+    assert hit.verdict.verdict == "flag"
+    assert hit.verdict.issue == CellIssue.SHOULD_HAVE_VALUE
+    assert hit.verdict.evidence_source == "design_relationship"
+    assert hit.deterministic
+
+
+def test_deterministic_extraction_failure_placeholder_on_facts_column():
+    hit = deterministic_cell_verdict("Number of cells in the sample", "unknown: GSM fact extraction failed")
+    assert hit is not None
+    assert hit.verdict.verdict == "flag"
+    assert hit.verdict.issue == CellIssue.SHOULD_HAVE_VALUE
+    assert hit.verdict.evidence_source == "gsm_facts"
+    assert hit.deterministic
+
+
+def test_deterministic_legit_unknown_with_reason_still_goes_to_llm():
+    # 合法的 unknown: <具体原因>（来源确实无值）不属于任务失败占位，仍交给 LLM。
+    hit = deterministic_cell_verdict("Sampling time", "unknown: 来源未报告采样时间")
+    assert hit is None
+
+
 def test_row_audit_context_reflects_nontimecourse_status():
     context = row_audit_context(_row(**{"Experiment design type": "非时序"}), _inputs())
     assert context["design_context"]["status"] == "exclude"
@@ -748,3 +779,407 @@ def test_design_audit_nontimecourse_emt_marker_is_pass():
     assert audit.status == "pass"
     emt = next(c for c in audit.cells if c.verdict.cell == "EMT relevance")
     assert emt.deterministic and emt.verdict.verdict == "pass"
+
+
+# ---- corrected_value：schema 向后兼容与确定性分支 -------------------------
+
+
+def test_cell_verdict_defaults_corrected_value_none():
+    # 旧 rows/*.json 无 corrected_value 字段 → 解析为 None（向后兼容）。
+    verdict = CellVerdict.model_validate({
+        "cell": "Sampling time", "verdict": "flag", "issue": "unsupported",
+        "evidence_source": "gsm_facts", "reason": "r",
+    })
+    assert verdict.corrected_value is None
+
+
+def test_cell_verdict_parses_corrected_value():
+    verdict = CellVerdict.model_validate({
+        "cell": "Technology", "verdict": "flag", "issue": "unsupported",
+        "evidence_source": "gsm_facts", "reason": "r", "corrected_value": "10x Genomics Chromium",
+    })
+    assert verdict.corrected_value == "10x Genomics Chromium"
+
+
+def test_deterministic_empty_value_carries_corrected_value():
+    hit = deterministic_cell_verdict("Sampling time", "  ")
+    assert hit.verdict.corrected_value == "unknown: 该字段证据不足/未记录"
+
+
+def test_deterministic_bare_unknown_carries_corrected_value():
+    hit = deterministic_cell_verdict("Cell sorting", "unknown")
+    assert hit.verdict.corrected_value == "unknown: 该字段证据不足/未记录"
+
+
+def test_deterministic_extraction_failure_placeholder_has_no_corrected_value():
+    hit = deterministic_cell_verdict("Drug type", "unknown: relationship task request failed")
+    assert hit.verdict.corrected_value is None
+
+
+def test_row_audit_prompt_mentions_corrected_value_rule():
+    context = row_audit_context(_row(), _inputs())
+    prompt = row_audit_prompt({**context, "cells_to_judge": ["Sampling time"]}, language="zh")
+    assert "corrected_value" in prompt
+    prompt_en = row_audit_prompt({**context, "cells_to_judge": ["Sampling time"]}, language="en")
+    assert "corrected_value" in prompt_en
+
+
+def test_design_audit_prompt_mentions_corrected_value_rule():
+    context = design_audit_context("GSE1", "GSE1_D1", [_row()], _inputs())
+    prompt = design_audit_prompt({**context, "cells_to_judge": ["Experiment design"]}, language="zh")
+    assert "corrected_value" in prompt
+
+
+# ---- write_merged_table：融合规则与 Action summary ------------------------
+
+
+def _corrected_cell(cell: str, source: str, *, issue=CellIssue.UNSUPPORTED,
+                    corrected: str | None = "修正值") -> AuditedCell:
+    return AuditedCell(CellVerdict(cell=cell, verdict="flag", issue=issue,
+                                   evidence_source=source, reason="测试修正", corrected_value=corrected))
+
+
+def _read_merged(wide: Path) -> list[dict[str, str]]:
+    with wide.open(newline="", encoding="utf-8-sig") as handle:
+        return list(csv.DictReader(handle))
+
+
+def test_write_merged_table_fusion_rules_and_action_summary(tmp_path):
+    from extraction.cell_audit import write_merged_table
+    rows = [_row(**{"Sample ID": "GSM1"})]
+    row_audits = [RowAudit("GSE1", "GSE1_D1", "GSM1", "flag", [
+        _pass_cell("Patient ID", "design_relationship"),  # pass → 融合显示 => ✅
+        _corrected_cell("Technology", "gsm_facts", corrected="10x Genomics Chromium"),  # unsupported → 显示评审信息
+        _corrected_cell("Age", "gsm_facts", issue=CellIssue.SHOULD_BE_UNKNOWN,
+                        corrected="unknown: 来源未报告年龄"),  # should_be_unknown → 显示评审信息
+        _corrected_cell("Drug type", "design_relationship", issue=CellIssue.SHOULD_HAVE_VALUE,
+                        corrected="Nivolumab"),  # should_have_value → 显示评审信息
+        AuditedCell(CellVerdict(cell="Cell sorting", verdict="flag", issue=None,
+                                evidence_source="gsm_facts", reason="无法归类")),  # issue=None → 显示 flag + reason
+    ])]
+    wide, narrow, changes = write_merged_table(rows, row_audits, [], tmp_path)
+    merged = _read_merged(wide)
+    assert len(merged) == 1
+    row = merged[0]
+    assert row["Patient ID"] == "Patient ID-value => ✅"  # pass 也融合显示
+    assert row["Technology"].startswith("Technology-value => ❌ [unsupported]")
+    assert "证据来源：gsm_facts" in row["Technology"]
+    assert row["Age"].startswith("Age-value => ❌ [should_be_unknown]")
+    assert "证据来源：gsm_facts" in row["Age"]
+    assert row["Drug type"].startswith("Drug type-value => ❌ [should_have_value]")
+    assert "证据来源：design_relationship" in row["Drug type"]
+    assert row["Cell sorting"] == "Cell sorting-value => ❌ [flag] 无法归类（证据来源：gsm_facts）"
+    assert row["Action summary"] == "已修正 3 / 需复核 1"
+    with changes.open(newline="", encoding="utf-8-sig") as handle:
+        detail = list(csv.DictReader(handle))
+    assert len(detail) == 4  # pass 不进明细；3 corrected + 1 needs_review
+    assert {item["cell"] for item in detail} == {"Technology", "Age", "Drug type", "Cell sorting"}
+    assert all(item["action"] == "corrected" for item in detail if item["cell"] != "Cell sorting")
+    needs = next(item for item in detail if item["cell"] == "Cell sorting")
+    assert needs["action"] == "needs_review"
+    assert needs["corrected_value"] == ""
+    assert needs["original_value"] == "Cell sorting-value"
+
+
+def test_write_merged_table_extraction_failure_placeholder_kept(tmp_path):
+    from extraction.cell_audit import write_merged_table
+    placeholder = "unknown: relationship task request failed"
+    rows = [_row(**{"Sample ID": "GSM1", "Drug type": placeholder})]
+    row_audits = [RowAudit("GSE1", "GSE1_D1", "GSM1", "flag", [
+        AuditedCell(CellVerdict(cell="Drug type", verdict="flag",
+                                issue=CellIssue.SHOULD_HAVE_VALUE,
+                                evidence_source="design_relationship",
+                                reason="该GSM抽取任务失败", corrected_value=None)),
+    ])]
+    wide, narrow, changes = write_merged_table(rows, row_audits, [], tmp_path)
+    row = _read_merged(wide)[0]
+    # 现在显示完整评审信息而非简化标签
+    assert row["Drug type"].startswith(f"{placeholder} => ❌ [should_have_value]")
+    assert "该GSM抽取任务失败" in row["Drug type"]
+    assert "证据来源：design_relationship" in row["Drug type"]
+    assert row["Action summary"] == "抽取失败 1"
+    with changes.open(newline="", encoding="utf-8-sig") as handle:
+        detail = list(csv.DictReader(handle))
+    assert len(detail) == 1
+    assert detail[0]["action"] == "extraction_failed"
+    assert detail[0]["original_value"] == placeholder
+    assert detail[0]["corrected_value"] == ""
+
+
+def test_write_merged_table_flag_without_corrected_value_is_needs_review(tmp_path):
+    # 旧 JSON 解析出的 flag 无 corrected_value → 不自动改，标 needs_review。
+    from extraction.cell_audit import write_merged_table
+    rows = [_row(**{"Sample ID": "GSM1", "Technology": "10x"})]
+    row_audits = [RowAudit("GSE1", "GSE1_D1", "GSM1", "flag", [
+        _corrected_cell("Technology", "gsm_facts", corrected=None),
+    ])]
+    wide, narrow, changes = write_merged_table(rows, row_audits, [], tmp_path)
+    row = _read_merged(wide)[0]
+    # 现在显示完整评审信息而非简化标签
+    assert row["Technology"].startswith("10x => ❌ [unsupported]")
+    assert "测试修正" in row["Technology"]
+    assert "证据来源：gsm_facts" in row["Technology"]
+    assert row["Action summary"] == "需复核 1"
+    with changes.open(newline="", encoding="utf-8-sig") as handle:
+        detail = list(csv.DictReader(handle))
+    assert detail[0]["action"] == "needs_review"
+    assert detail[0]["corrected_value"] == ""
+
+
+def test_write_merged_table_keeps_nontimecourse_marker(tmp_path):
+    from extraction.cell_audit import write_merged_table
+    from extraction.models import NONTIMECOURSE_MARKER
+    rows = [_row(**{"Sample ID": "GSM1", "Sampling time": NONTIMECOURSE_MARKER})]
+    row_audits = [RowAudit("GSE1", "GSE1_D1", "GSM1", "pass", [
+        AuditedCell(CellVerdict(cell="Sampling time", verdict="pass", issue=None,
+                                evidence_source="gsm_facts", reason="非时序设计下标记为不适用"),
+                    deterministic=True),
+    ])]
+    wide, narrow, changes = write_merged_table(rows, row_audits, [], tmp_path)
+    row = _read_merged(wide)[0]
+    assert row["Sampling time"] == f"{NONTIMECOURSE_MARKER} => ✅"  # pass 也融合显示
+    assert row["Action summary"] == ""
+    with changes.open(newline="", encoding="utf-8-sig") as handle:
+        assert list(csv.DictReader(handle)) == []
+
+
+def test_write_merged_table_design_flags_per_gsm_once_in_detail(tmp_path):
+    from extraction.cell_audit import write_merged_table
+    rows = [_row(**{"Sample ID": "GSM1"}), _row(**{"Sample ID": "GSM2"})]
+    design_audits = [DesignAudit("GSE1", "GSE1_D1", "flag", [
+        _corrected_cell("EMT relevance", "design_level",
+                        corrected="unknown: 无EMT证据"),
+    ])]
+    wide, narrow, changes = write_merged_table(rows, [], design_audits, tmp_path)
+    merged = _read_merged(wide)
+    assert len(merged) == 2  # 每 GSM 一行，不翻倍
+    for row in merged:
+        # 现在显示完整评审信息而非修正值
+        assert row["EMT relevance"].startswith("No => ❌ [unsupported]")
+        assert "证据来源：design_level" in row["EMT relevance"]
+        assert row["Action summary"] == "已修正 1"
+    with changes.open(newline="", encoding="utf-8-sig") as handle:
+        detail = list(csv.DictReader(handle))
+    assert len(detail) == 1  # 设计级 flag 每设计一行，不按 GSM 重复
+    assert detail[0]["sample_id"] == ""
+    assert detail[0]["cell"] == "EMT relevance"
+    assert detail[0]["action"] == "corrected"
+
+
+def test_write_merged_table_narrow_cut(tmp_path):
+    from extraction.cell_audit import write_merged_table
+    rows = [_row(**{"Sample ID": "GSM1"}), _row(**{"Sample ID": "GSM2"})]
+    row_audits = [
+        RowAudit("GSE1", "GSE1_D1", "GSM1", "pass", [
+            _pass_cell("Patient ID", "design_relationship"),
+            _pass_cell("Technology", "gsm_facts"),  # 补充 Technology 的审计
+        ]),
+        RowAudit("GSE1", "GSE1_D1", "GSM2", "flag", [
+            _corrected_cell("Technology", "gsm_facts", corrected="10x"),
+        ]),
+    ]
+    wide, narrow, changes = write_merged_table(rows, row_audits, [], tmp_path)
+    assert narrow == tmp_path / "sample_info_narrow_merged.csv"
+    assert narrow.is_file()
+    with narrow.open(newline="", encoding="utf-8-sig") as handle:
+        narrowed = list(csv.reader(handle))
+    assert narrowed[0] == SAMPLE_INFO_NARROW_COLUMNS
+    assert len(narrowed) == 3  # 表头 + 2 GSM，无 QUALITY 行
+    tech_idx = SAMPLE_INFO_NARROW_COLUMNS.index("Technology")
+    # GSM1 的 Technology 列是 pass，显示 => ✅
+    assert narrowed[1][tech_idx] == "Technology-value => ✅"
+    # GSM2 的 Technology 列是 flag，显示完整评审信息
+    assert narrowed[2][tech_idx].startswith("Technology-value => ❌ [unsupported]")
+
+
+def test_run_cell_audit_produces_merged_outputs(tmp_path):
+    from extraction.cell_audit import CELL_AUDIT_SUBDIR
+    inputs = _inputs(gsm_ids=("GSM1",))
+    rows = [_row()]
+    sampling_cell = CellVerdict(
+        cell="Sampling time", verdict="flag", issue=CellIssue.SHOULD_BE_UNKNOWN,
+        evidence_source="gsm_facts", reason="证据不足却写具体值",
+        corrected_value="unknown: 来源未报告采样时间")
+    cells = [[_design_pass(c) for c in DESIGN_LEVEL_COLUMNS],
+             [sampling_cell] + [_pass_verdict(c) for c in ROW_EVALUATED_COLUMNS if c != "Sampling time"]]
+    run_cell_audit(rows, inputs, FakeAuditLLM(cells=cells), output_dir=tmp_path,
+                   model_name="fake-model", max_concurrency=1)
+    wide = tmp_path / CELL_AUDIT_SUBDIR / "table_with_quality_merged.csv"
+    assert wide.is_file()
+    assert (tmp_path / CELL_AUDIT_SUBDIR / "merged_changes.csv").is_file()
+    assert (tmp_path / "sample_info_narrow_merged.csv").is_file()
+    with wide.open(newline="", encoding="utf-8-sig") as handle:
+        merged = list(csv.DictReader(handle))
+    assert len(merged) == 1  # 融合宽表每 GSM 一行，无 QUALITY 行
+    assert merged[0]["Sample ID"] == "GSM1"
+    # 现在显示完整评审信息而非修正值
+    assert merged[0]["Sampling time"].startswith("Sampling time-value => ❌ [should_be_unknown]")
+    assert "证据不足却写具体值" in merged[0]["Sampling time"]
+    assert merged[0]["Action summary"] == "已修正 1"
+
+
+# ---- 断点续跑（resume）------------------------------------------------------
+
+
+from extraction.cell_audit import (
+    CELL_AUDIT_SUBDIR,
+    run_design_audit_resumable,
+    run_row_audit_resumable,
+)
+
+
+def _full_pass_cells():
+    return [_pass_verdict(c) for c in ROW_EVALUATED_COLUMNS]
+
+
+def _full_design_pass_cells():
+    return [_design_pass(c) for c in DESIGN_LEVEL_COLUMNS]
+
+
+def test_write_outputs_includes_cache_key_field(tmp_path):
+    row_audits = [RowAudit("GSE1", "GSE1_D1", "GSM1", "pass",
+                           [_pass_cell("Patient ID", "design_relationship")], cache_key="abc123")]
+    design_audits = [DesignAudit("GSE1", "GSE1_D1", "pass",
+                                 [_pass_cell("Experiment design", "design_level")], cache_key="def456")]
+    write_cell_audit_outputs(row_audits, design_audits, tmp_path, model_name="fake-model")
+    base = tmp_path / CELL_AUDIT_SUBDIR
+    row_payload = json.loads((base / "rows" / "GSE1" / "GSE1_D1" / "GSM1.json").read_text(encoding="utf-8"))
+    design_payload = json.loads((base / "designs" / "GSE1" / "GSE1_D1.json").read_text(encoding="utf-8"))
+    assert row_payload["cache_key"] == "abc123"
+    assert design_payload["cache_key"] == "def456"
+
+    row_audits_unset = [RowAudit("GSE1", "GSE1_D2", "GSM2", "pass",
+                                 [_pass_cell("Patient ID", "design_relationship")])]
+    write_cell_audit_outputs(row_audits_unset, [], tmp_path, model_name="fake-model")
+    row_payload2 = json.loads((base / "rows" / "GSE1" / "GSE1_D2" / "GSM2.json").read_text(encoding="utf-8"))
+    assert row_payload2["cache_key"] is None
+
+
+def test_resumable_row_audit_hits_cache_without_calling_llm(tmp_path):
+    base = tmp_path / CELL_AUDIT_SUBDIR
+    inputs = _inputs()
+    row = _row()
+    llm1 = FakeAuditLLM(cells=[_full_pass_cells()])
+    first = run_row_audit_resumable(row, inputs, llm1, base, model_name="fake-model")
+    assert first.status == "pass"
+    assert len(llm1.calls) == 1
+
+    llm2 = FakeAuditLLM(raise_error=AssertionError("LLM should not be called on cache hit"))
+    second = run_row_audit_resumable(row, inputs, llm2, base, model_name="fake-model")
+    assert second.status == "pass"
+    assert llm2.calls == []
+
+
+def test_resumable_row_audit_retries_when_previous_status_uncertain(tmp_path):
+    base = tmp_path / CELL_AUDIT_SUBDIR
+    inputs = _inputs()
+    row = _row()
+    llm1 = FakeAuditLLM(raise_error=RuntimeError("offline"))
+    first = run_row_audit_resumable(row, inputs, llm1, base, model_name="fake-model")
+    assert first.status == "uncertain"
+
+    llm2 = FakeAuditLLM(cells=[_full_pass_cells()])
+    second = run_row_audit_resumable(row, inputs, llm2, base, model_name="fake-model")
+    assert len(llm2.calls) == 1
+    assert second.status == "pass"
+
+
+def test_resumable_row_audit_invalidated_by_candidate_value_change(tmp_path):
+    base = tmp_path / CELL_AUDIT_SUBDIR
+    inputs = _inputs()
+    row = _row()
+    llm1 = FakeAuditLLM(cells=[_full_pass_cells()])
+    run_row_audit_resumable(row, inputs, llm1, base, model_name="fake-model")
+
+    changed_row = _row(**{"Technology": "changed-value"})
+    llm2 = FakeAuditLLM(cells=[_full_pass_cells()])
+    run_row_audit_resumable(changed_row, inputs, llm2, base, model_name="fake-model")
+    assert len(llm2.calls) == 1
+
+
+def test_resumable_row_audit_invalidated_by_gsm_cache_change(tmp_path):
+    base = tmp_path / CELL_AUDIT_SUBDIR
+    inputs = _inputs()
+    row = _row()
+    llm1 = FakeAuditLLM(cells=[_full_pass_cells()])
+    run_row_audit_resumable(row, inputs, llm1, base, model_name="fake-model")
+
+    mutated_inputs = _inputs()
+    mutated_inputs.gsm_cache["GSM1"]["title"] = "changed title"
+    llm2 = FakeAuditLLM(cells=[_full_pass_cells()])
+    run_row_audit_resumable(row, mutated_inputs, llm2, base, model_name="fake-model")
+    assert len(llm2.calls) == 1
+
+
+def test_resumable_row_audit_design_id_change_forces_fresh_path(tmp_path):
+    base = tmp_path / CELL_AUDIT_SUBDIR
+    inputs = _inputs()
+    row = _row()
+    llm1 = FakeAuditLLM(cells=[_full_pass_cells()])
+    run_row_audit_resumable(row, inputs, llm1, base, model_name="fake-model")
+    old_path = base / "rows" / "GSE1" / "GSE1_D1" / "GSM1.json"
+    assert old_path.is_file()
+    old_mtime = old_path.stat().st_mtime_ns
+
+    new_row = _row(**{"Experiment design ID": "GSE1_D2"})
+    llm2 = FakeAuditLLM(cells=[_full_pass_cells()])
+    run_row_audit_resumable(new_row, inputs, llm2, base, model_name="fake-model")
+    assert len(llm2.calls) == 1
+    new_path = base / "rows" / "GSE1" / "GSE1_D2" / "GSM1.json"
+    assert new_path.is_file()
+    assert old_path.stat().st_mtime_ns == old_mtime  # 旧文件未被触碰
+
+
+def test_resumable_design_audit_hits_cache_without_calling_llm(tmp_path):
+    base = tmp_path / CELL_AUDIT_SUBDIR
+    inputs = _inputs()
+    rows = [_row()]
+    llm1 = FakeAuditLLM(cells=[_full_design_pass_cells()])
+    first = run_design_audit_resumable("GSE1", "GSE1_D1", rows, inputs, llm1, base, model_name="fake-model")
+    assert first.status == "pass"
+    assert len(llm1.calls) == 1
+
+    llm2 = FakeAuditLLM(raise_error=AssertionError("LLM should not be called on cache hit"))
+    second = run_design_audit_resumable("GSE1", "GSE1_D1", rows, inputs, llm2, base, model_name="fake-model")
+    assert second.status == "pass"
+    assert llm2.calls == []
+
+
+def test_run_cell_audit_resumes_across_two_calls_end_to_end(tmp_path):
+    inputs = _inputs(gsm_ids=("GSM1",))
+    rows = [_row()]
+    cells = [_full_design_pass_cells(), _full_pass_cells()]
+    llm1 = FakeAuditLLM(cells=cells)
+    report1 = run_cell_audit(rows, inputs, llm1, output_dir=tmp_path,
+                             model_name="fake-model", max_concurrency=1)
+    assert report1.is_file()
+    assert len(llm1.calls) == 2  # 1 行 + 1 设计
+
+    llm2 = FakeAuditLLM(raise_error=AssertionError("LLM should not be called when fully cached"))
+    report2 = run_cell_audit(rows, inputs, llm2, output_dir=tmp_path,
+                             model_name="fake-model", max_concurrency=1)
+    assert report2.is_file()
+    assert llm2.calls == []
+    payload = json.loads(report2.read_text(encoding="utf-8"))
+    assert payload["summary"]["total_rows"] == 1
+    assert payload["summary"]["flagged_rows"] == 0
+
+
+def test_resumable_loader_ignores_legacy_json_without_cache_key(tmp_path):
+    base = tmp_path / CELL_AUDIT_SUBDIR
+    inputs = _inputs()
+    row = _row()
+    legacy_path = base / "rows" / "GSE1" / "GSE1_D1" / "GSM1.json"
+    legacy_path.parent.mkdir(parents=True, exist_ok=True)
+    legacy_path.write_text(json.dumps({
+        "source_dataset": "GSE1", "experiment_design_id": "GSE1_D1", "sample_id": "GSM1",
+        "status": "pass", "error": None, "missing_cells": [],
+        "cells": [cell.to_dict() for cell in
+                 [AuditedCell(_pass_verdict(c)) for c in ROW_EVALUATED_COLUMNS]],
+        # 无 cache_key 字段，模拟本功能上线前产生的旧文件。
+    }), encoding="utf-8")
+
+    llm = FakeAuditLLM(cells=[_full_pass_cells()])
+    audit = run_row_audit_resumable(row, inputs, llm, base, model_name="fake-model")
+    assert len(llm.calls) == 1
+    assert audit.status == "pass"
