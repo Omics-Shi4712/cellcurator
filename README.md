@@ -103,19 +103,46 @@ uv run python extract_sample_info.py \
 ```text
 output/
 ├── sample_info.csv
+├── sample_info_uncertain.csv
+├── sample_info_narrow.csv
 ├── execution_report.json
 ├── gse_reports/
 └── .sample_info_work/v2/task_results/
 ```
+
+其中：
+
+- `sample_info.csv`：正式主表，包含进入主流程输出的样本。
+- `sample_info_uncertain.csv`：设计状态为 `uncertain` 的样本单独输出，不并入正式主表。
+- `sample_info_narrow.csv`：主表的窄表视图，便于人工复核与下游整理。
+- `.sample_info_work/v2/task_results/`：各类结构化任务缓存，可用于断点续跑与阶段结果复用。
 
 抽取流程分为：
 
 1. 按实际叶子 GSE 识别实验设计，并分配官方 GSM。
 2. 结合实验设计，按最多 10 个 GSM 的小批次联合抽取 Patient ID、治疗、癌种和疗效等关系字段。
 3. 只基于当前 GSM 抽取采样、细胞、Technology、Age 和 Sequencing method。
-4. 补充 Platform、Species、PMID 等确定性字段并合并为 36 列主表。
+4. 补充 Platform、Species、PMID、Original GSE ID 等确定性字段并合并为主表，同时把 `uncertain` 设计样本写入独立的 `sample_info_uncertain.csv`。
 
-模型字段证据不足时使用 `unknown: <具体原因>`。仅用于兼容 scCT-DB、当前版本明确不抽取或映射的字段保留空字符串。非时序（exclude）设计同样进入主表，其 `Sampling time`、`Original response status`、`Response group`、`Response group category`、`EMT relevance` 5 列统一填 `不适用-非时序`，其余列照常抽取；`Experiment design type` 为确定性标签列（时序 / 非时序），不进入模型任务。详细契约见 [sample_info_v2_design.md](docs/sample_info_v2_design.md) 和 [sample_info_v2_field_spec.md](docs/sample_info_v2_field_spec.md)。
+模型字段证据不足时使用 `unknown: <具体原因>`。仅用于兼容 scCT-DB、当前版本明确不抽取或映射的字段保留空字符串。非时序（exclude）设计同样进入主表，其 `Original response status`、`Response group`、`Response group category`、`EMT relevance` 4 列统一填 `不适用-非时序`，`Sampling time` 仍按事实字段抽取并保留；`uncertain` 设计不进入主表，但会输出到 `sample_info_uncertain.csv`。`Experiment design type` 为确定性标签列（时序 / 非时序 / uncertain），不进入模型任务；`Original GSE ID` 用于在 superseries / subseries 场景下保留原始入口 GSE 来源。详细契约见 [sample_info_v2_design.md](docs/sample_info_v2_design.md) 和 [sample_info_v2_field_spec.md](docs/sample_info_v2_field_spec.md)。
+
+### 断点续跑与补跑清单
+
+v4 的抽取流程支持复用 `.sample_info_work/v2/task_results/` 下的已有任务结果，用于减少重复 LLM 调用并支持断点续跑。对于设计识别、GSM 分配、关系抽取或 GSM facts 抽取过程中未完成的实体，流程会基于已有缓存判断哪些阶段需要重新执行。
+
+在需要时，流程还可以生成 rerun manifest，用于记录待补跑对象的：
+
+- `gse_id`
+- `gsm_id`
+- `design_id`
+- `task_name`
+- `stage`
+- `scope`
+- `reason`
+- `source`
+- `entity_id`
+
+该机制主要用于大批量项目的恢复执行与精确补跑。
 
 ## 3. 运行本地 DeepEval Judge 与回归
 
@@ -181,6 +208,8 @@ output/
 cell audit 只读主表与缓存，不写正式 `sample_info.csv`、不改主表。每行 22 个模型抽取列逐格判定；某格证据缺失或 LLM 失败时整行标记 `uncertain` 待人工看，绝不静默当作通过。行级审计并发受 `LLM_MAX_CONCURRENCY` 控制，网关抖动时建议调低（如 4）。
 
 两个质量 CSV 都把每个数据行与其 `QUALITY` 行交错排列，按列对齐查看。评估列使用 `PASS` 表示通过，`FLAG[issue] <原因>（证据来源：<source>）` 表示问题及依据，`UNCERTAIN <原因>` 表示评测缺失或失败；非评估列留空，设计级 2 列显示所属设计的判定。窄表质量 CSV 由完整 36 列质量表裁切得到。
+
+v4 的 cell audit 还会在 flag 单元格中输出建议修正值 `corrected_value`，并区分“真实证据不足导致的 unknown”与“上游抽取任务失败产生的占位 unknown”，便于人工复核时快速决定是直接修正单元格还是回到抽取流程补跑。
 
 ## 4. 转换表达矩阵
 
