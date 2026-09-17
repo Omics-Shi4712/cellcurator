@@ -20,6 +20,7 @@ class ExtractionInputs:
     gsm_cache: dict[str, dict[str, Any]]
     official_gsms: dict[str, tuple[str, ...]]
     entry_paths: dict[str, tuple[str, ...]]
+    skipped_gses: dict[str, str] = field(default_factory=dict)
     pubmed_cache: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
@@ -77,15 +78,26 @@ def load_extraction_inputs(cache_dir: Path, gse_ids: Sequence[str]) -> Extractio
         visit(gse, ())
     # 两个抽取阶段都以 GEO 官方 sample_ids 为全集，不允许模型自行增删样本。
     official: dict[str, tuple[str, ...]] = {}
-    for gse, metadata in ((key, gse_cache[key]) for key in sorted(paths)):
+    skipped: dict[str, str] = {}
+
+    def _official_sample_ids(metadata: dict[str, Any]) -> tuple[str, ...]:
+        """只使用 GEO 显式 sample_ids。"""
         raw = metadata.get("sample_ids") or []
         if isinstance(raw, str):
             raw = [raw]
-        ids = tuple(sorted({str(item).strip() for item in raw if str(item).strip()}))
+        ids = {str(item).strip() for item in raw if str(item).strip()}
+        return tuple(sorted(ids))
+
+    for gse, metadata in ((key, gse_cache[key]) for key in sorted(paths)):
+        ids = _official_sample_ids(metadata)
         if not ids:
-            raise ValueError(f"{gse} has no official sample_ids")
+            skipped[gse] = "no official sample_ids or reanalysis relations"
+            continue
         missing_gsm = [gsm for gsm in ids if gsm not in gsm_cache]
         if missing_gsm:
-            raise ValueError(f"GSM cache is missing official samples: {', '.join(missing_gsm)}")
+            skipped[gse] = f"missing official GSM cache entries: {', '.join(missing_gsm)}"
+            continue
         official[gse] = ids
-    return ExtractionInputs(tuple(sorted(paths)), entries, gse_cache, gsm_cache, official, paths, pubmed_cache)
+    if not official:
+        raise ValueError("no extractable GSEs were found in the local cache")
+    return ExtractionInputs(tuple(sorted(official)), entries, gse_cache, gsm_cache, official, paths, skipped, pubmed_cache)

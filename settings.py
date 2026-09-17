@@ -19,6 +19,7 @@ SKIP_SUFFIXES: dict[str, str] = {
     ".bw":     "BigWig",
     ".gtf.gz": "Gene annotation — supplementary reference only",
     ".bed.gz": "Genomic intervals — not expression data",
+    ".fragments.tsv.gz": "ATAC fragments — not expression data",
     ".rds":    "R objects",
     ".RData":  "R objects",
     ".xlsx":   "Excel spreadsheet",

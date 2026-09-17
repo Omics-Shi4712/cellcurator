@@ -30,6 +30,8 @@ def main(args: argparse.Namespace) -> None:
     cache_dir = Path(args.cache_dir).expanduser().resolve() if args.cache_dir else project / "cache"
     gse_ids = resolve_gse_ids(project / "output" / "mapping.csv", args.gse_ids)
     inputs = load_extraction_inputs(cache_dir, gse_ids)
+    for gse_id, reason in sorted(inputs.skipped_gses.items()):
+        print(f"Skipping {gse_id}: {reason}")
     cfg = load_config()
     model = create_chat_model(cfg.llm)
     work_dir = output_dir / ".sample_info_work" / "v2" / "task_results"

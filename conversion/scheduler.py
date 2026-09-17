@@ -15,6 +15,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 import settings
+from loader import LowQualityAnnDataError
 
 # Bookkeeping artifacts, not data files
 SKIP_FILES = {"DOWNLOAD_COMPLETE", ".pending", ".pending.lock"}
@@ -82,19 +83,19 @@ def extract_raw_tars(subdir: Path) -> None:
         print(f"Extracted {subdir.name}/{tar_path.name} ({len(safe)} members)")
 
 
-def load_expected_gsms(suppl_links: str | Path | None) -> dict[str, set[str]]:
-    """Parse suppl_links.csv and return gse_id -> {gsm_id, ...}.
+def load_expected_files(suppl_links: str | Path | None) -> dict[str, set[str]]:
+    """Parse suppl_links.csv and return gse_id -> {supplementary filenames}.
 
-    Only rows with a non-empty gsm_id are included. Returns an empty dict when
-    suppl_links is None or the file is missing; in that case scan_gse_files
+    Only rows with a non-empty downloadable URL are included. Returns an empty
+    dict when suppl_links is None or the file is missing; in that case scan_gse_files
     applies no download-manifest filtering (keeps every GSE directory).
 
     Args:
-        suppl_links: Path to download_links.csv with columns
-                     gse_id, gsm_id, level, url.
+        suppl_links: Path to download_links.csv with columns such as
+                     gse_id, gsm_id, source_url, file_url.
 
     Returns:
-        dict[gse_id -> set(gsm_id)]; empty dict when no manifest is given.
+        dict[gse_id -> set(filename)]; empty dict when no manifest is given.
     """
     mapping: dict[str, set[str]] = defaultdict(set)
     if suppl_links is None:
@@ -105,9 +106,14 @@ def load_expected_gsms(suppl_links: str | Path | None) -> dict[str, set[str]]:
     with path.open(encoding="utf-8", newline="") as fh:
         for row in csv.DictReader(fh):
             gse = row.get("gse_id", "").strip()
-            gsm = row.get("gsm_id", "").strip()
-            if gse and gsm:
-                mapping[gse].add(gsm)
+            url = (
+                row.get("file_url", "")
+                or row.get("url", "")
+                or row.get("source_url", "")
+            ).strip()
+            fname = Path(url).name
+            if gse and fname:
+                mapping[gse].add(fname)
     return mapping
 
 
@@ -120,12 +126,12 @@ def scan_gse_files(
 
     A directory is included only when:
       1. It has a ``DOWNLOAD_COMPLETE`` marker (download finished);
-      2. If suppl_links is given, the GSE must appear in that manifest
-         (otherwise it is skipped).
+      2. If suppl_links is given, the GSE and filename must appear in that
+         manifest (otherwise it is skipped).
 
     Args:
         input_dir:   Root directory with one subdirectory per GSE.
-        suppl_links: Optional download_links.csv; when given, only GSEs listed
+        suppl_links: Optional download_links.csv; when given, only files listed
                      in the manifest are kept.
 
     Returns:
@@ -134,7 +140,7 @@ def scan_gse_files(
         excluded.
     """
     root = Path(input_dir)
-    expected = load_expected_gsms(suppl_links)
+    expected = load_expected_files(suppl_links)
     result: dict[str, list[str]] = {}
 
     for subdir in sorted(root.iterdir()):
@@ -158,6 +164,7 @@ def scan_gse_files(
             and f.name not in SKIP_FILES
             and not f.name.startswith(".")
             and not RAW_TAR_RE.match(f.name)
+            and (not expected or f.name in expected[subdir.name])
         )
         result[subdir.name] = files
 
@@ -263,7 +270,12 @@ def build_jobs(
     return jobs
 
 
-def convert_one(job: "GSMJob", output_dir: str | Path, overwrite: bool = False) -> dict:
+def convert_one(
+    job: "GSMJob",
+    output_dir: str | Path,
+    overwrite: bool = False,
+    skip_cell_qc: bool = False,
+) -> dict:
     """Worker: load+preprocess one job and write ``<output_dir>/<gse>/<gsm>.h5ad``.
 
     Mirrors :func:`load_one`'s status/timing summary contract so results can be
@@ -292,10 +304,12 @@ def convert_one(job: "GSMJob", output_dir: str | Path, overwrite: bool = False) 
     try:
         if out_path.exists() and not overwrite:
             result["status"] = "skip"
+            result["reason"] = "exists"
             result["elapsed"] = time.perf_counter() - t0
             return result
 
-        adata = job.loader_data()  # load() + preprocess(gse_id, gsm_id)
+        adata = job.loader_data(skip_cell_qc=skip_cell_qc)  # load() + preprocess(gse_id, gsm_id)
+        result["var_report_rows"] = adata.uns.pop("_var_report_rows", [])
         out_path.parent.mkdir(parents=True, exist_ok=True)
         adata.write_h5ad(out_path)
 
@@ -308,6 +322,12 @@ def convert_one(job: "GSMJob", output_dir: str | Path, overwrite: bool = False) 
     except NotImplementedError:
         result["elapsed"] = time.perf_counter() - t0
         result["status"] = "todo"
+    except LowQualityAnnDataError as e:
+        result["elapsed"] = time.perf_counter() - t0
+        result["status"] = "skip"
+        result["reason"] = "low_quality"
+        result["error"] = str(e)
+        result["var_report_rows"] = e.var_report_rows
     except Exception as e:  # noqa: BLE001 - one bad sample shouldn't stop the run
         result["elapsed"] = time.perf_counter() - t0
         result["status"] = "err"

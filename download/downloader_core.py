@@ -4,6 +4,7 @@ Fetch and classify GEO supplementary directory listings.
 
 from __future__ import annotations
 
+import logging
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -11,6 +12,7 @@ from pathlib import Path
 import csv
 
 import requests
+from tqdm import tqdm
 
 _RETRY_STATUS = {429, 500, 502, 503, 504}
 
@@ -89,6 +91,7 @@ def collect_file_stats(
     workers: int = 8,
     debug: bool = False,
     cached_url_to_files: dict[str, list[str]] | None = None,
+    logger: logging.Logger | None = None,
 ) -> tuple[list, list]:
     """
     For each GSE: if any GSM has suppl files -> return GSM-level file URLs.
@@ -112,12 +115,19 @@ def collect_file_stats(
     failed_urls: dict[str, str] = {}
     with ThreadPoolExecutor(max_workers=workers) as pool:
         futures = {pool.submit(fetch, row): row for row in rows}
-        for f in as_completed(futures):
-            url, files, err = f.result()
-            if err is not None:
-                failed_urls[url] = str(err)
-            else:
-                url_to_files[url] = files
+        completed = 0
+        resolved = len(url_to_files)
+        with tqdm(total=len(futures), desc="Listing URLs", unit="url") as pbar:
+            for f in as_completed(futures):
+                url, files, err = f.result()
+                completed += 1
+                if err is not None:
+                    failed_urls[url] = str(err)
+                else:
+                    url_to_files[url] = files
+                    resolved += 1
+                pbar.update(1)
+                pbar.set_postfix(done=completed, ok=resolved, fail=len(failed_urls))
 
     by_gse = defaultdict(lambda: {"gse_row": None, "gsm_rows": []})
     for row in rows:
@@ -162,11 +172,17 @@ def collect_file_stats(
                 )
 
     if failed_urls:
-        print(
+        message = (
             f"  [WARN] {len(failed_urls)} URL listing(s) failed after retries "
             f"across {len(failed_gses)} fully-failed GSE(s)."
         )
+        print(message)
+        if logger is not None:
+            logger.warning(message.strip())
         if failed_gses:
-            print(f"         failed GSEs: {sorted(failed_gses)}")
+            detail = f"         failed GSEs: {sorted(failed_gses)}"
+            print(detail)
+            if logger is not None:
+                logger.warning(detail.strip())
 
     return sorted(output, key=lambda r: (r["gse_id"], r["level"], r["gsm_id"])), sorted(failed_gses)

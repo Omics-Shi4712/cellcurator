@@ -93,6 +93,7 @@ def run(
     output_dir: Path,
     debug: bool = False,
     resume_from: str | Path | None = None,
+    logger=None,
 ) -> dict[str, object]:
     rows, notes = url_generate(input_path)
 
@@ -104,12 +105,21 @@ def run(
         writer.writerows(rows)
 
     cached_url_to_files = load_cached_listing_files(resume_from)
-    stats, failed_gses = collect_file_stats(rows, debug=debug, cached_url_to_files=cached_url_to_files)
+    if logger is not None:
+        logger.info(f"[collect] listing {len(rows)} supplementary URL(s)")
+    stats, failed_gses = collect_file_stats(
+        rows,
+        debug=debug,
+        cached_url_to_files=cached_url_to_files,
+        logger=logger,
+    )
     stats_path = out_path.with_name("download_links.csv")
     with stats_path.open("w", newline="", encoding="utf-8") as fh:
         writer = csv.DictWriter(fh, fieldnames=["gse_id", "gsm_id", "level", "source_url", "file_url"])
         writer.writeheader()
         writer.writerows(stats)
+    if logger is not None:
+        logger.info(f"[collect] resolved {len(stats)} file row(s); {len(failed_gses)} GSE(s) fully failed")
 
     return {
         "suppl_path": out_path,

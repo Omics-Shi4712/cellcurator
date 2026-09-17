@@ -49,9 +49,15 @@ data_projects/test/*
 !data_projects/test/test_ids.tsv
 !data_projects/test/sample_info_5gse_testset.json
 
- claude.md/
+claude.md/
 CLAUDE.md
 
 
 .env
 
+# test files
+tests/
+test/
+
+# larger ref files
+conversion/ref/

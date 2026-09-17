@@ -69,18 +69,29 @@ def _detect_sep(path: Path) -> str:
     off the extension, then fall back to whichever candidate splits the header
     line into the most fields.
     """
+    import bz2
     import gzip
 
     name = path.name.lower()
-    # Strip a trailing .gz to read the real data extension.
-    stem = name[:-3] if name.endswith(".gz") else name
+    # Strip a trailing compression suffix to read the real data extension.
+    if name.endswith(".gz"):
+        stem = name[:-3]
+    elif name.endswith(".bz2"):
+        stem = name[:-4]
+    else:
+        stem = name
     if stem.endswith(".csv"):
         return ","
     if stem.endswith((".tsv", ".txt")):
         return "\t"
 
     # Unknown extension: read the first line and choose the best-splitting char.
-    opener = gzip.open if name.endswith(".gz") else open
+    if name.endswith(".gz"):
+        opener = gzip.open
+    elif name.endswith(".bz2"):
+        opener = bz2.open
+    else:
+        opener = open
     try:
         with opener(path, "rt", encoding="utf-8", errors="replace") as fh:
             header = fh.readline()
@@ -120,7 +131,7 @@ def _genes_in_rows(df) -> bool:
 
 
 class DenseLoader(Loader):
-    """Loader for dense count/TPM matrices stored as CSV/TXT/TSV (optionally gzipped)."""
+    """Loader for dense count/TPM matrices stored as CSV/TXT/TSV (optionally gzipped/bzipped)."""
 
     number_var_list = ["Length"]
 

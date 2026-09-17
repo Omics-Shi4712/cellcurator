@@ -162,6 +162,7 @@ def run(args: argparse.Namespace) -> None:
         output_dir=output_dir,
         debug=args.debug,
         resume_from=resume_from,
+        logger=logger,
     )
 
     suppl_path = result["suppl_path"]

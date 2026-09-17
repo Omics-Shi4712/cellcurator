@@ -6,6 +6,7 @@ import csv
 import os
 import tempfile
 import threading
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -388,6 +389,7 @@ def run_gse(gse_id: str, inputs: ExtractionInputs, runner: StructuredTaskRunner,
                 out.errors.append(f"GSM分配批次 {index} 失败：{exc}")
         out.unassigned = [{"gsm_id": gsm, "reason": reason} for gsm, reason in sorted(unassigned.items())]
         # Stage 1C：为 include 与 exclude 且拥有成员的设计抽取跨样本关系字段。
+        seen_design_ids: dict[str, str] = {}
         for design in designs:
             ids = sorted(members[design["design_key"]])
             design_model = DESIGN_ADAPTER.validate_python({
@@ -395,6 +397,12 @@ def run_gse(gse_id: str, inputs: ExtractionInputs, runner: StructuredTaskRunner,
             })
             # 设计 ID 在完整成员确定后生成，后续 Stage 2 成败不得改变它。
             design_id = make_design_id(gse_id, design_model, ids)
+            if design_id in seen_design_ids:
+                error = f"重复设计ID {design_id}，与 {seen_design_ids[design_id]} 拥有相同GSM成员，已跳过"
+                out.errors.append(f"{design['design_key']} {error}")
+                out.designs.append(DesignResult({**design, "design_id": design_id}, ids, error=error))
+                continue
+            seen_design_ids[design_id] = design["design_key"]
             if design["status"] == "uncertain":
                 out.designs.append(DesignResult({**design, "design_id": design_id}, ids))
                 continue
@@ -533,6 +541,8 @@ def merge_rows(inputs: ExtractionInputs, gse_results: dict[str, GSEResult], fact
             # include 时序设计与 exclude 非时序设计进入主表；uncertain 只进 GSE 简报。
             if status not in ("include", "exclude"):
                 continue
+            if item.error and "重复设计ID" in item.error:
+                continue
             design_type = "时序" if status == "include" else "非时序"
             for gsm_id in item.members:
                 # Stage 1 已纳入设计的 GSM 必须保留；单个任务失败或字段未知时使用 unknown 占位。
@@ -568,7 +578,14 @@ def merge_rows(inputs: ExtractionInputs, gse_results: dict[str, GSEResult], fact
     # 同一 GSM 可属于多个共享 Baseline 设计，因此唯一键必须包含 Experiment design ID。
     keys = [(r["Source dataset"], r["Experiment design ID"], r["Sample ID"]) for r in rows]
     if len(keys) != len(set(keys)):
-        raise ValueError("duplicate final sample_info key")
+        duplicates = [
+            f"{gse}/{design_id}/{gsm}"
+            for (gse, design_id, gsm), count in Counter(keys).items()
+            if count > 1
+        ]
+        preview = ", ".join(sorted(duplicates)[:20])
+        suffix = f"; first duplicate keys: {preview}" if preview else ""
+        raise ValueError(f"duplicate final sample_info key{suffix}")
     return sorted(rows, key=lambda r: (r["Source dataset"], r["Experiment design ID"], r["Sample ID"]))
 
 

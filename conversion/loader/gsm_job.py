@@ -5,7 +5,7 @@ import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
 from loader.dense_loader import DenseLoader
 from loader.h5ad_loader import H5adLoader
@@ -14,14 +14,17 @@ from loader.loom_loader import LoomLoader
 from loader.tar_zip_loader import TarZipLoader
 from loader.tenX_loader import TenXLoader
 
+if TYPE_CHECKING:
+    from anndata import AnnData
+
 # Extension patterns, matched against lower-cased filenames (first match wins).
 _ARCHIVE_RE = re.compile(r"\.tar(\.gz)?$|\.tgz$|\.zip$")
 _MTX_RE = re.compile(r"\.mtx(\.gz)?$")
 _H5_RE = re.compile(r"\.(h5|h5ad)(\.gz)?$")
 _LOOM_RE = re.compile(r"\.loom(\.gz)?$")
-_DENSE_RE = re.compile(r"\.(csv|txt|tsv)(\.gz)?$")
+_DENSE_RE = re.compile(r"\.(csv|txt|tsv)(\.(gz|bz2))?$")
 
-mapping_path: str = os.path.join(os.path.dirname(__file__), "../ref", "ensembl_mapping.json")
+mapping_path: str = os.path.join(os.path.dirname(__file__), "../ref", "gene2ensembl_human.tsv")
 
 @dataclass
 class GSMJob:
@@ -77,7 +80,7 @@ class GSMJob:
         self.loader = loader
         return loader
 
-    def loader_data(self) -> sc.AnnData:
+    def loader_data(self, skip_cell_qc: bool = False) -> "AnnData":
         """Load and preprocess the data for this job."""
         loader = self.loader
         if loader is None:
@@ -87,6 +90,27 @@ class GSMJob:
                 f"No loader for {self.gse_id}/{self.gsm_id}; files={self.files}"
             )
         adata = loader.load(self.input_dir, self.files)
-        adata = loader.preprocess(adata, self.gse_id, self.gsm_id, mapping_path)
+        adata = loader.preprocess(
+            adata,
+            self.gse_id,
+            self.gsm_id,
+            mapping_path,
+            skip_cell_qc=skip_cell_qc,
+        )
         return adata
 
+    def loader_data_var(self) -> "AnnData":
+        """Load data and run var-only preprocessing for this job."""
+        loader = self.loader
+        if loader is None:
+            # set_loader() found no applicable loader. Signal 'todo' rather than
+            # crashing on None.load().
+            raise NotImplementedError(
+                f"No loader for {self.gse_id}/{self.gsm_id}; files={self.files}"
+            )
+        adata = loader.load(self.input_dir, self.files)
+        adata = loader.preprocess_var(
+            adata,
+            mapping_path=mapping_path,
+        )
+        return adata

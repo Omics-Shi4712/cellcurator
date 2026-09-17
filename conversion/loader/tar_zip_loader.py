@@ -18,7 +18,10 @@ _ZIP_RE = re.compile(r"\.zip$", re.IGNORECASE)
 _ARCHIVE_RE = re.compile(r"\.tar(\.gz)?$|\.tgz$|\.zip$", re.IGNORECASE)
 _MTX_RE = re.compile(r"\.mtx(\.gz)?$", re.IGNORECASE)
 _H5_RE = re.compile(r"\.(h5|h5ad)$", re.IGNORECASE)
-_DENSE_RE = re.compile(r"\.(csv|csv\.gz|txt|txt\.gz|tsv|tsv\.gz)$", re.IGNORECASE)
+_DENSE_RE = re.compile(
+    r"\.(csv|csv\.gz|csv\.bz2|txt|txt\.gz|txt\.bz2|tsv|tsv\.gz|tsv\.bz2)$",
+    re.IGNORECASE,
+)
 
 
 def _classify_inner(files: list[str]) -> Loader | None:

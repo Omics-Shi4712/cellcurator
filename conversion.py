@@ -29,6 +29,10 @@ Examples
   # Also convert GSE-level (series-wide) file groups:
   python conversion.py --input /data/downloads --output /data/h5ad --keep-gse-level
   python conversion.py --input /data/downloads --output /data/h5ad --skip-gse-tar
+
+  # Keep basic raw-count min_cells/min_genes filtering, but skip cell-level
+  # MAD/IQR and Scrublet doublet filtering:
+  python conversion.py --input /data/downloads --output /data/h5ad --skip-cell-qc
 """
 
 import argparse
@@ -112,6 +116,15 @@ def parse_args() -> argparse.Namespace:
         metavar="DIR",
         help="Output root. Files are written as <output>/<GSE>/<GSM>.h5ad.",
     )
+    p.add_argument(
+        "--var-report",
+        default=None,
+        metavar="TSV",
+        help=(
+            "Path for the unique var-name normalization report. Defaults to "
+            "<project>/output/unique_var_names.txt."
+        ),
+    )
 
     # ── Sample selection ──────────────────────────────────────────────────────
     p.add_argument(
@@ -122,6 +135,12 @@ def parse_args() -> argparse.Namespace:
             "Optional download_links.csv (columns gse_id, gsm_id, ...). When "
             "given, only GSEs listed in the manifest are converted."
         ),
+    )
+    p.add_argument(
+        "--gse-id",
+        default=None,
+        metavar="GSE",
+        help="Restrict conversion to a single GSE accession, e.g. GSE241989.",
     )
     p.add_argument(
         "--keep-gse-level",
@@ -146,6 +165,16 @@ def parse_args() -> argparse.Namespace:
         default=False,
         help="Re-convert and overwrite samples whose .h5ad already exists.",
     )
+    p.add_argument(
+        "--skip-cell-qc",
+        action="store_true",
+        default=False,
+        help=(
+            "Skip cell-level QC filters after the basic raw-count "
+            "min_cells/min_genes filter: total_counts MAD, n_genes MAD, "
+            "mitochondrial-percentage IQR, and Scrublet doublet filtering."
+        ),
+    )
 
     # ── Concurrency ───────────────────────────────────────────────────────────
     p.add_argument(
@@ -169,11 +198,30 @@ def _log_result(logger: logging.Logger, r: dict) -> None:
         logger.info(f"       obs[:5] = {r.get('obs_names', [])}")
         logger.info(f"       var[:5] = {r.get('var_names', [])}")
     elif r["status"] == "skip":
-        logger.info(f"[skip] {name:11} {gse}/{gsm}  exists (use --overwrite)")
+        if r.get("reason") == "low_quality":
+            logger.info(f"[skip] {name:11} {gse}/{gsm}  low_quality: {r['error']} ({r['elapsed']:.2f}s)")
+        else:
+            logger.info(f"[skip] {name:11} {gse}/{gsm}  exists (use --overwrite)")
     elif r["status"] == "todo":
         logger.warning(f"[todo] {name:11} {gse}/{gsm}  load() not implemented")
     else:
         logger.error(f"[err]  {name:11} {gse}/{gsm}  {r['error']} ({r['elapsed']:.2f}s)")
+
+
+def _write_var_report(path: Path, rows: set[tuple[str, str, str]]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8", newline="") as fh:
+        fh.write("var_name\traw_name\tconversion_type\n")
+        for var_name, raw_name, conversion_type in sorted(rows):
+            fh.write(
+                f"{_clean_tsv_field(var_name)}\t"
+                f"{_clean_tsv_field(raw_name)}\t"
+                f"{_clean_tsv_field(conversion_type)}\n"
+            )
+
+
+def _clean_tsv_field(value: object) -> str:
+    return str(value).replace("\t", " ").replace("\r", " ").replace("\n", " ")
 
 
 def run(args: argparse.Namespace) -> None:
@@ -181,6 +229,12 @@ def run(args: argparse.Namespace) -> None:
     input_dir   = Path(args.input).expanduser().resolve()
     output_dir  = Path(args.output).expanduser().resolve()
     suppl_links = Path(args.suppl_links).expanduser().resolve() if args.suppl_links else None
+    gse_id = args.gse_id.strip() if args.gse_id else None
+    var_report_path = (
+        Path(args.var_report).expanduser().resolve()
+        if args.var_report
+        else project_dir / "output" / "unique_var_names.txt"
+    )
 
     if not input_dir.is_dir():
         raise SystemExit(f"Input directory not found: {input_dir}")
@@ -196,9 +250,12 @@ def run(args: argparse.Namespace) -> None:
     print(f"  Project   : {project_dir}")
     print(f"  Input dir : {input_dir}")
     print(f"  Output dir: {output_dir}")
+    print(f"  Var report: {var_report_path}")
     print(f"  Manifest  : {suppl_links or '(none — scan all GSEs)'}")
+    print(f"  GSE filter: {gse_id or '(none)'}")
     print(f"  GSE-level : {'kept' if args.keep_gse_level else 'skipped'}")
     print(f"  Overwrite : {args.overwrite}")
+    print(f"  Cell QC   : {'skipped' if args.skip_cell_qc else 'enabled'}")
     print(f"  Workers   : {args.workers}")
     print("=" * 60)
 
@@ -212,23 +269,11 @@ def run(args: argparse.Namespace) -> None:
         skip_gse_level=not args.keep_gse_level,
         skip_gse_tar=args.skip_gse_tar,
     )
-    # # Curated (gse_id, gsm_id) samples to always include, regardless of the
-    # # random draw below.
-    # PINNED = {
-    #     ("GSE236351", "GSM7528325"),
-    # }
-    # # Randomly sample jobs (reproducible via fixed seed) for a quick run, then
-    # # union with the pinned samples so they are guaranteed to run.
-    # import random
-    # pinned_jobs = [j for j in jobs if (j.gse_id, j.gsm_id) in PINNED]
-    # found = {(j.gse_id, j.gsm_id) for j in pinned_jobs}
-    # missing = PINNED - found
-    # if missing:
-    #     print(f"[jobs] warning: pinned samples not found: {sorted(missing)}")
-    # if len(jobs) > 100:
-    #     rest = [j for j in jobs if (j.gse_id, j.gsm_id) not in PINNED]
-    #     sampled = random.Random().sample(rest, max(0, 100 - len(pinned_jobs)))
-    #     jobs = pinned_jobs + sampled
+    if gse_id is not None:
+        jobs = [job for job in jobs if job.gse_id == gse_id]
+        if not jobs:
+            raise SystemExit(f"No jobs found for GSE accession: {gse_id}")
+        print(f"[jobs] restricted to {gse_id}: {len(jobs)} sample(s)")
 
 
     print(f"[jobs] {len(jobs)} sample(s) to convert")
@@ -239,12 +284,19 @@ def run(args: argparse.Namespace) -> None:
     t_total = time.time()
     counts = {"ok": 0, "skip": 0, "todo": 0, "err": 0}
     ratios: list[float] = []
+    unique_var_rows: set[tuple[str, str, str]] = set()
 
     ctx = mp.get_context("spawn")
     try:
         with ProcessPoolExecutor(max_workers=args.workers, mp_context=ctx) as pool:
             futures = {
-                pool.submit(convert_one, job, output_dir, args.overwrite): job
+                pool.submit(
+                    convert_one,
+                    job,
+                    output_dir,
+                    args.overwrite,
+                    args.skip_cell_qc,
+                ): job
                 for job in jobs
             }
             with tqdm(total=len(futures), desc="Converting", unit="sample") as bar:
@@ -254,6 +306,9 @@ def run(args: argparse.Namespace) -> None:
                     counts[r["status"]] = counts.get(r["status"], 0) + 1
                     if r["status"] == "ok":
                         ratios.append(r["symbol_ratio"])
+                    unique_var_rows.update(
+                        tuple(row) for row in r.get("var_report_rows", [])
+                    )
                     bar.update(1)
                     bar.set_postfix(
                         ok=counts["ok"], skip=counts["skip"],
@@ -277,6 +332,11 @@ def run(args: argparse.Namespace) -> None:
             f"  symbol_ratio: mean={mean_r:.3f}  "
             f"min={min(ratios):.3f}  max={max(ratios):.3f}"
         )
+    _write_var_report(var_report_path, unique_var_rows)
+    logger.info(
+        f"[var-report] wrote {len(unique_var_rows)} unique row(s) to {var_report_path}"
+    )
+    print(f"  Var report: {var_report_path} ({len(unique_var_rows)} unique row(s))")
     print(f"  Output: {output_dir}")
     print("=" * 60)
 

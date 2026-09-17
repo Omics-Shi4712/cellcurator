@@ -46,6 +46,47 @@ total=$(tail -n +2 "$LINKS_CSV" | awk -F',' '{
 } END { print c + 0 }')
 $DEMO && total=2
 
+PROGRESS_STATE="${LOG_DIR}/.download_progress.$$"
+PROGRESS_LOCK="${PROGRESS_STATE}.lock"
+PROGRESS_START=$(date +%s)
+printf "0 0 0 0\n" > "$PROGRESS_STATE"
+
+_progress_update() {
+    local result="$1" done ok pending failed filled empty bar elapsed percent
+    (
+        flock 202
+        read -r done ok pending failed < "$PROGRESS_STATE"
+        case "$result" in
+            ok)      ok=$((ok + 1)) ;;
+            pending) pending=$((pending + 1)) ;;
+            failed)  failed=$((failed + 1)) ;;
+        esac
+        done=$((done + 1))
+        printf "%s %s %s %s\n" "$done" "$ok" "$pending" "$failed" > "$PROGRESS_STATE"
+
+        if [[ -t 2 ]]; then
+            if (( total > 0 )); then
+                percent=$((done * 100 / total))
+                filled=$((done * 30 / total))
+            else
+                percent=100
+                filled=30
+            fi
+            (( filled > 30 )) && filled=30
+            empty=$((30 - filled))
+            bar="$(printf "%*s" "$filled" "" | tr " " "#")"
+            bar+="$(printf "%*s" "$empty" "")"
+            elapsed=$(( $(date +%s) - PROGRESS_START ))
+            printf "\rDownloading [%s] %3d%% %d/%d ok=%d pending=%d failed=%d elapsed=%ss" \
+                "$bar" "$percent" "$done" "$total" "$ok" "$pending" "$failed" "$elapsed" >&2
+        fi
+    ) 202>"$PROGRESS_LOCK"
+}
+
+export -f _progress_update
+export PROGRESS_STATE PROGRESS_LOCK PROGRESS_START total
+trap "rm -f \"$PROGRESS_STATE\" \"$PROGRESS_LOCK\"" EXIT
+
 _csv_file_url() {
     # Support both old 4-column CSVs (file_url in $4) and new 5-column CSVs
     # (source_url in $4, file_url in $5).
@@ -188,10 +229,8 @@ else
             if [[ ! -s "$pending" ]]; then
                 echo "$(date '+%Y-%m-%d %H:%M:%S')" > "${DOWNLOAD_DIR}/${gse_id}/DOWNLOAD_COMPLETE"
                 echo "[$(date '+%Y-%m-%d %H:%M:%S')] COMPLETE: ${gse_id}" >> "$LOG_FILE"
-                echo "[COMPLETE] ${gse_id}"
             fi
         ) 200>"${pending}.lock"
-        echo "[OK] $fname"
     }
 
     _record_failure() {
@@ -199,7 +238,6 @@ else
         local local_size
         local_size=$(stat -c%s "$file" 2>/dev/null || echo 0)
         echo "[$(date '+%Y-%m-%d %H:%M:%S')] ERROR (local=${local_size} validation=${validation_status}): $url" >> "$LOG_FILE"
-        echo "[ERROR] $fname"
         (
             flock 201
             printf '%s\t%s\t%s\t%s\t%s\n' "$gse_id" "$fname" "$local_size" "$validation_status" "$url" >> "$FAILED_LOG"
@@ -247,6 +285,7 @@ else
         if _has_verified_marker "$dest" "$fname" "$file" "$url"; then
             echo "[$(date '+%Y-%m-%d %H:%M:%S')] OK (verified marker): $url" >> "$LOG_FILE"
             _mark_success "$gse_id" "$fname" "$pending"
+            _progress_update ok
             return 0
         fi
 
@@ -254,6 +293,7 @@ else
             _write_verified_marker "$dest" "$fname" "$file" "$url"
             echo "[$(date '+%Y-%m-%d %H:%M:%S')] OK (existing file, format verified): $url" >> "$LOG_FILE"
             _mark_success "$gse_id" "$fname" "$pending"
+            _progress_update ok
             return 0
         fi
 
@@ -271,6 +311,7 @@ else
             fi
             _write_verified_marker "$dest" "$fname" "$file" "$url"
             _mark_success "$gse_id" "$fname" "$pending"
+            _progress_update ok
             return 0
         fi
 
@@ -281,16 +322,22 @@ else
             if _full_redownload "$gse_id" "$url" "$dest" "$fname" "wget_ok_validation_failed"; then
                 _write_verified_marker "$dest" "$fname" "$file" "$url"
                 _mark_success "$gse_id" "$fname" "$pending"
+                _progress_update ok
+            else
+                _progress_update failed
             fi
         elif [[ "$remote_size" =~ ^[0-9]+$ && "$local_size" -ge "$remote_size" && "$local_size" -gt 0 ]]; then
             echo "[$(date '+%Y-%m-%d %H:%M:%S')] WARN (wget exit $status, local=${local_size}, remote=${remote_size}, validation failed); retry full download: $url" >> "$LOG_FILE"
             if _full_redownload "$gse_id" "$url" "$dest" "$fname" "invalid_complete_or_oversized"; then
                 _write_verified_marker "$dest" "$fname" "$file" "$url"
                 _mark_success "$gse_id" "$fname" "$pending"
+                _progress_update ok
+            else
+                _progress_update failed
             fi
         else
             echo "[$(date '+%Y-%m-%d %H:%M:%S')] PENDING (wget exit $status, local=${local_size}, remote=${remote_size:-unknown}, validation failed): $url" >> "$LOG_FILE"
-            echo "[PENDING] $fname"
+            _progress_update pending
         fi
         return 0
     }
@@ -313,6 +360,9 @@ else
             printf '%s\n%s\n' "$gse_id" "$url"
           done \
         | xargs -P "$JOBS" -n2 bash -c '_download_one "$1" "$2"' _
+fi
+if [[ -t 2 && "$DRY_RUN" == false ]]; then
+    printf "\n" >&2
 fi
 echo "Done. $total files processed with $JOBS parallel jobs."
 echo "[$(date '+%Y-%m-%d %H:%M:%S')] === run end: total=${total} ===" >> "$LOG_FILE"

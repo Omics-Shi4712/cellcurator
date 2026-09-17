@@ -115,6 +115,27 @@ class ExcludeFakeModel(FakeModel):
         return super().response(schema, prompt)
 
 
+class DuplicateDesignFakeModel(FakeModel):
+    def response(self, schema, prompt):
+        if schema.__name__ == "DesignDiscoveryResult":
+            base = {
+                "subject_model_scope": "A549", "intervention_arm": "Drug A",
+                "time_relationship": "Baseline and 24 h", "pairing_description": "无法判断配对",
+                "assignment_criteria": "A549 Drug A baseline/24 h", "shared_baseline_criteria": "A549 baseline",
+                "status": "include", "status_reason": None, "emt_relevance": "No",
+            }
+            return {"gse_summary": "duplicated designs", "designs": [
+                {**base, "experiment_design": "A549 细胞模型在 Drug A 干预前后采样。"},
+                {**base, "experiment_design": "同一组 GSM 被模型重复识别为另一个设计。"},
+            ]}
+        if schema.__name__ == "AssignmentResult":
+            return {"design_assignments": [
+                {"design_key": "D1", "gsm_ids": ["GSM1", "GSM2"]},
+                {"design_key": "D2", "gsm_ids": ["GSM1", "GSM2"]},
+            ], "unassigned_gsms": []}
+        return super().response(schema, prompt)
+
+
 def test_run_gse_runs_relationship_for_exclude_design(tmp_path):
     cache = write_cache(tmp_path)
     inputs = load_extraction_inputs(cache, ["GSE1"])
@@ -128,6 +149,18 @@ def test_run_gse_runs_relationship_for_exclude_design(tmp_path):
     assert rows[0]["Experiment design type"] == "非时序"
     assert rows[0]["Patient ID"] == "A549"           # 关系字段照常抽取
     assert rows[0]["Sampling time"] == "不适用-非时序"
+
+
+def test_graph_skips_duplicate_design_ids_before_merge(tmp_path):
+    inputs = load_extraction_inputs(write_cache(tmp_path), ["GSE1"])
+    model = DuplicateDesignFakeModel()
+    runner = StructuredTaskRunner(model, tmp_path / "work", TEST_EXECUTION, {"model": "fake"})
+    result = build_graph(inputs, runner, build_registry()).invoke({})
+    assert len(result["rows"]) == 2
+    gse_result = result["gse_results"]["GSE1"]
+    assert len(gse_result.designs) == 2
+    assert any("重复设计ID" in item.error for item in gse_result.designs if item.error)
+    assert any("重复设计ID" in error for error in gse_result.errors)
 
 
 class FakeJudgeEvaluator:
