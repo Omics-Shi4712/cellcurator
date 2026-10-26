@@ -20,8 +20,9 @@ class ExtractionInputs:
     gsm_cache: dict[str, dict[str, Any]]
     official_gsms: dict[str, tuple[str, ...]]
     entry_paths: dict[str, tuple[str, ...]]
-    skipped_gses: dict[str, str] = field(default_factory=dict)
     pubmed_cache: dict[str, dict[str, Any]] = field(default_factory=dict)
+    original_gse_mapping: dict[str, str] = field(default_factory=dict)  # processed_gse -> original_entry_gse
+
 
 
 def _json(path: Path) -> dict[str, Any]:
@@ -44,7 +45,7 @@ def resolve_gse_ids(mapping_path: Path, explicit_ids: Sequence[str] | None = Non
         return sorted({str(row.get("gse_id") or "").strip() for row in reader if row.get("gse_id")})
 
 
-def load_extraction_inputs(cache_dir: Path, gse_ids: Sequence[str]) -> ExtractionInputs:
+def load_extraction_inputs(cache_dir: Path, gse_ids: Sequence[str], gse_original_overrides: dict[str, str] | None = None) -> ExtractionInputs:
     """加载缓存，并把 SuperSeries 展开到真正包含官方 GSM 的叶子 GSE。"""
     gse_cache = _json(cache_dir / "gse_cache.json")
     gsm_cache = _json(cache_dir / "gsm_cache.json")
@@ -78,26 +79,32 @@ def load_extraction_inputs(cache_dir: Path, gse_ids: Sequence[str]) -> Extractio
         visit(gse, ())
     # 两个抽取阶段都以 GEO 官方 sample_ids 为全集，不允许模型自行增删样本。
     official: dict[str, tuple[str, ...]] = {}
-    skipped: dict[str, str] = {}
-
-    def _official_sample_ids(metadata: dict[str, Any]) -> tuple[str, ...]:
-        """只使用 GEO 显式 sample_ids。"""
+    for gse, metadata in ((key, gse_cache[key]) for key in sorted(paths)):
         raw = metadata.get("sample_ids") or []
         if isinstance(raw, str):
             raw = [raw]
-        ids = {str(item).strip() for item in raw if str(item).strip()}
-        return tuple(sorted(ids))
-
-    for gse, metadata in ((key, gse_cache[key]) for key in sorted(paths)):
-        ids = _official_sample_ids(metadata)
+        ids = tuple(sorted({str(item).strip() for item in raw if str(item).strip()}))
         if not ids:
-            skipped[gse] = "no official sample_ids or reanalysis relations"
-            continue
+            raise ValueError(f"{gse} has no official sample_ids")
         missing_gsm = [gsm for gsm in ids if gsm not in gsm_cache]
         if missing_gsm:
-            skipped[gse] = f"missing official GSM cache entries: {', '.join(missing_gsm)}"
-            continue
+            raise ValueError(f"GSM cache is missing official samples: {', '.join(missing_gsm)}")
         official[gse] = ids
-    if not official:
-        raise ValueError("no extractable GSEs were found in the local cache")
-    return ExtractionInputs(tuple(sorted(official)), entries, gse_cache, gsm_cache, official, paths, skipped, pubmed_cache)
+
+    # 构建 original_gse_mapping: 处理的叶子 GSE -> 原始入口 GSE
+    # paths[leaf_gse] = (entry_gse, ..., parent_gse, leaf_gse)
+    # 如果路径长度 > 1，说明是超系列展开，第一个元素是入口超系列
+    # 如果路径长度 == 1，说明本身就是叶子，没有展开
+    original_gse_mapping = {}
+    for leaf_gse, path in paths.items():
+        if len(path) > 1:
+            original_gse_mapping[leaf_gse] = path[0]
+        else:
+            original_gse_mapping[leaf_gse] = leaf_gse
+    # mapping.csv中的original_gse_id优先：当输入已是子系列时树遍历无法推断超系列
+    if gse_original_overrides:
+        for gse, original in gse_original_overrides.items():
+            if gse in original_gse_mapping and original:
+                original_gse_mapping[gse] = original
+
+    return ExtractionInputs(tuple(sorted(paths)), entries, gse_cache, gsm_cache, official, paths, pubmed_cache, original_gse_mapping)

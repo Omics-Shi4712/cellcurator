@@ -66,7 +66,7 @@ GSE/GSM 缓存
 | 17 | `Primary or Metastatic` | 模型抽取来源明确说明的原发或转移状态 |
 | 18 | `Pediatric oncology` | 当前不抽取，固定留空 |
 | 19 | `Additional information about the cancer` | 模型抽取分期、复发、难治等补充信息 |
-| 20 | `Sampling time` | 单 GSM 模型任务抽取并规范表述；非时序设计填 `不适用-非时序` |
+| 20 | `Sampling time` | 单 GSM 模型任务抽取并规范表述；非时序设计也正常抽取并保留 |
 | 21 | `Sampling location` | 单 GSM 模型任务抽取最具体实际采样部位 |
 | 22 | `Sampling location category` | 单 GSM 模型任务按 Prompt 分类 |
 | 23 | `Sampling cell` | 单 GSM 模型任务抽取初始取得的细胞或细胞群 |
@@ -82,7 +82,7 @@ GSE/GSM 缓存
 | 33 | `Species` | 复制当前 GSM 的 organism 元数据 |
 | 34 | `Age` | 单 GSM 模型任务抽取供体或动物年龄 |
 | 35 | `Sequencing method` | 单 GSM 模型任务抽取数据模态或检测方法 |
-| 36 | `EMT relevance` | 设计发现任务生成；非时序设计填 `不适用-非时序` |
+| 36 | `EMT relevance` | 设计发现任务生成；非时序设计填 `不适用-非时序`；uncertain 设计写入独立 uncertain 表 |
 
 `Experiment design ID` 的稳定化：ID 仅由 GSE accession 与设计内完整 GSM 成员集哈希生成（`GSE<acc>_D_<sha256 前 8 位>`），不依赖任何模型生成的文本字段；同一 GSE 内两个设计成员集完全一致时得到相同 ID，由最终合并的重复复合主键校验显式报错。
 

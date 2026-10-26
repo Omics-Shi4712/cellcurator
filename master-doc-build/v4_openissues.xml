@@ -1,0 +1,12 @@
+<h3>v4 open issues / reviewer focus（2026-09-09）</h3>
+<ul>
+<li>主表结构新增 `Original GSE ID`，下游依赖脚本、表格模板和数据库导入逻辑需要确认是否已适配新列顺序</li>
+<li>非时序（exclude）设计的 `Sampling time` 策略已从统一标记改为保留事实抽取值，需重点确认历史评测口径与下游消费逻辑是否接受该变化</li>
+<li>`uncertain` 设计不再进入主表，而是单独写入 `sample_info_uncertain.csv`；需确认统计、质控和发布流程不会误漏这部分样本</li>
+<li>`extract_sample_info.py` 新增断点续跑与缓存复用逻辑，建议重点复核 task cache 命中条件、schema_version 兼容性与 rerun manifest 输出是否符合预期</li>
+<li>`extraction/pipeline.py` 引入 unassigned / fallback 行构建策略，建议检查这些降级输出是否会对正式主表或下游 ETL 造成歧义</li>
+<li>`extraction/cell_audit.py` 新增 `corrected_value` 与缓存键机制，建议确认旧审计缓存不会在规则变更后被误复用</li>
+<li>`extraction/tasks.py` 对 quota / 401 / 429 错误提前终止重试，建议在线上环境验证是否会影响临时波动场景下的恢复能力</li>
+<li>工作区中存在 `extraction/pipeline.py.backup_20260831_175310`，若准备提交 GitHub，建议明确该备份文件是否应纳入版本库</li>
+<li>本次对比显示 `query.py`、`conversion.py`、`evaluate_sample_info.py` 与 `conversion/` 无实质变化，PR 中建议说明“入口稳定，增强来自底层模块”以降低 reviewer 误判</li>
+</ul>

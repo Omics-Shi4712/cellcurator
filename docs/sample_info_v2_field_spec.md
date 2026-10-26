@@ -30,7 +30,7 @@
 | 4 | `Patient ID` | 关系任务；语义覆盖患者、动物、细胞系、克隆和其他实验单位 |
 | 5 | `Source dataset` | 当前实际 GSE accession |
 | 6 | `Experiment design` | 设计发现任务生成 |
-| 7 | `Experiment design type` | 确定性生成；include→`时序`，exclude→`非时序` |
+| 7 | `Experiment design type` | 确定性生成；include→`时序`，exclude→`非时序`，uncertain 输出到独立表时写 `uncertain` |
 | 8 | `Therapeutic regimen recorded in the data source` | 关系任务保留来源原始表达 |
 | 9 | `Therapeutic regimen` | 关系任务按来源证据规范表达 |
 | 10 | `Therapeutic regimen ID` | 固定空列 |
@@ -148,4 +148,4 @@ platform_id + ": " + instrument_model
 
 不增加 Technology 受控词表、Sampling time 格式校验、Sampling location category 枚举、疗效枚举、unknown 文本正则、癌种或治疗方案语义校验。Prompt、输出 Schema 和模型配置会参与任务缓存 hash；v2 运行产物写入 `.sample_info_work/v2/`，不会复用 v1 JSON 契约。
 
-非时序（exclude）设计：`Sampling time`、`Original response status`、`Response group`、`Response group category`、`EMT relevance` 5 列统一填 `不适用-非时序`，其余列照常抽取。
+非时序（exclude）设计：`Original response status`、`Response group`、`Response group category`、`EMT relevance` 4 列统一填 `不适用-非时序`；`Sampling time` 仍按单 GSM 事实字段正常抽取并保留。`uncertain` 设计不进入主表，但会输出到 `sample_info_uncertain.csv`，列结构与主表一致。

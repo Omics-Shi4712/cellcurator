@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 # 正式 CSV 的列顺序属于输出契约，写文件和合并阶段都必须复用此列表。
 SAMPLE_INFO_COLUMNS = [
     "scCT-DB dataset ID", "Experiment design ID", "Sample ID", "Patient ID",
-    "Source dataset", "Experiment design", "Experiment design type",
+    "Source dataset", "Original GSE ID", "Experiment design", "Experiment design type",
     "Therapeutic regimen recorded in the data source", "Therapeutic regimen",
     "Therapeutic regimen ID", "Additional information about the therapeutic regimen",
     "Drug type", "Administration dosage",
@@ -27,7 +27,6 @@ SAMPLE_INFO_COLUMNS = [
 NONTIMECOURSE_MARKER = "不适用-非时序"
 
 NONTIMECOURSE_BLANKED_COLUMNS = (
-    "Sampling time",
     "Original response status",
     "Response group",
     "Response group category",

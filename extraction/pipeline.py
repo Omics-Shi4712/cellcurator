@@ -6,7 +6,6 @@ import csv
 import os
 import tempfile
 import threading
-from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -253,6 +252,20 @@ class GSEResult:
     fatal: bool = False
 
 
+RERUN_MANIFEST_COLUMNS = [
+    "gse_id",
+    "gsm_id",
+    "design_id",
+    "reason_type",
+    "task_name",
+    "stage",
+    "scope",
+    "reason",
+    "source",
+    "entity_id",
+]
+
+
 def _model_input(gse: str, inputs: ExtractionInputs) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """构造一个 GSE 的上下文及其全部官方 GSM 设计卡片。
 
@@ -389,7 +402,6 @@ def run_gse(gse_id: str, inputs: ExtractionInputs, runner: StructuredTaskRunner,
                 out.errors.append(f"GSM分配批次 {index} 失败：{exc}")
         out.unassigned = [{"gsm_id": gsm, "reason": reason} for gsm, reason in sorted(unassigned.items())]
         # Stage 1C：为 include 与 exclude 且拥有成员的设计抽取跨样本关系字段。
-        seen_design_ids: dict[str, str] = {}
         for design in designs:
             ids = sorted(members[design["design_key"]])
             design_model = DESIGN_ADAPTER.validate_python({
@@ -397,12 +409,6 @@ def run_gse(gse_id: str, inputs: ExtractionInputs, runner: StructuredTaskRunner,
             })
             # 设计 ID 在完整成员确定后生成，后续 Stage 2 成败不得改变它。
             design_id = make_design_id(gse_id, design_model, ids)
-            if design_id in seen_design_ids:
-                error = f"重复设计ID {design_id}，与 {seen_design_ids[design_id]} 拥有相同GSM成员，已跳过"
-                out.errors.append(f"{design['design_key']} {error}")
-                out.designs.append(DesignResult({**design, "design_id": design_id}, ids, error=error))
-                continue
-            seen_design_ids[design_id] = design["design_key"]
             if design["status"] == "uncertain":
                 out.designs.append(DesignResult({**design, "design_id": design_id}, ids))
                 continue
@@ -520,8 +526,158 @@ def _platform(metadata: dict[str, Any]) -> str:
     return ": ".join(parts) if parts else "unknown: 当前GSM未提供测序平台信息"
 
 
-def merge_rows(inputs: ExtractionInputs, gse_results: dict[str, GSEResult], facts: dict[str, GSMFacts | Exception], language: str = "zh") -> list[dict[str, str]]:
-    """将 include 设计和单 GSM 事实合并为最终表格行。
+def _build_row(
+    inputs: ExtractionInputs,
+    gse_id: str,
+    item: DesignResult,
+    gsm_id: str,
+    facts: dict[str, GSMFacts | Exception],
+    language: str,
+) -> dict[str, str]:
+    """构造单个样本的最终输出行。"""
+    fact_value = facts.get(gsm_id)
+    fact = fact_value if isinstance(fact_value, GSMFacts) else GSMFacts.model_validate(_unknown_facts("GSM fact extraction failed" if language == "en" else "GSM事实抽取失败", language))
+    relation = item.relations.get(gsm_id) or _unknown_relationship(gsm_id, "relationship task request failed" if language == "en" else "关系字段任务请求失败", language)
+    metadata = inputs.gsm_cache[gsm_id]
+    pubmed = _joined_metadata(inputs.gse_cache[gse_id].get("pubmed_ids"), "GEO did not provide a PubMed ID" if language == "en" else "GEO未提供PubMed ID")
+    species = _joined_metadata(metadata.get("organism") or metadata.get("organism_ch1"), "current GSM has no species" if language == "en" else "当前GSM未提供物种")
+    status = item.design.get("status")
+    design_type = "时序" if status == "include" else "非时序" if status == "exclude" else "uncertain"
+    original_gse = inputs.original_gse_mapping.get(gse_id, gse_id)
+    row = {
+        "scCT-DB dataset ID": "",
+        "Experiment design ID": item.design["design_id"],
+        **relation,
+        "Source dataset": gse_id,
+        "Original GSE ID": original_gse,
+        "Experiment design": item.design["experiment_design"],
+        "Experiment design type": design_type,
+        "Therapeutic regimen ID": "",
+        "DOID of cancer subtype": "",
+        "Pediatric oncology": "",
+        **fact.model_dump(by_alias=True),
+        "Source": "GEO",
+        "Reference(Pubmed ID)": pubmed,
+        "Platform": _platform(metadata),
+        "Species": species,
+        "EMT relevance": item.design["emt_relevance"],
+    }
+    if status == "exclude":
+        for column in NONTIMECOURSE_BLANKED_COLUMNS:
+            row[column] = NONTIMECOURSE_MARKER
+    return {key: str(row[key]).strip() for key in SAMPLE_INFO_COLUMNS}
+
+
+def _build_unassigned_row(
+    inputs: ExtractionInputs,
+    gse_id: str,
+    gsm_id: str,
+    reason: str,
+    facts: dict[str, GSMFacts | Exception],
+    language: str,
+) -> dict[str, str]:
+    """构造unassigned GSM的输出行。"""
+    fact_value = facts.get(gsm_id)
+    fact = fact_value if isinstance(fact_value, GSMFacts) else GSMFacts.model_validate(_unknown_facts("GSM fact extraction failed" if language == "en" else "GSM事实抽取失败", language))
+    metadata = inputs.gsm_cache[gsm_id]
+    pubmed = _joined_metadata(inputs.gse_cache[gse_id].get("pubmed_ids"), "GEO did not provide a PubMed ID" if language == "en" else "GEO未提供PubMed ID")
+    species = _joined_metadata(metadata.get("organism") or metadata.get("organism_ch1"), "current GSM has no species" if language == "en" else "当前GSM未提供物种")
+
+    original_gse = inputs.original_gse_mapping.get(gse_id, gse_id)
+    row = {
+        "scCT-DB dataset ID": "",
+        "Experiment design ID": f"{gse_id}_UNASSIGNED",
+        "Sample ID": gsm_id,
+        "Patient ID": gsm_id,  # Unassigned没有配对信息，使用GSM ID
+        "Source dataset": gse_id,
+        "Original GSE ID": original_gse,
+        "Experiment design": f"无法分配到实验设计: {reason[:200]}" if language == "zh" else f"Cannot assign to any design: {reason[:200]}",
+        "Experiment design type": "Unassigned",
+        "Therapeutic regimen recorded in the data source": _joined_metadata(metadata.get("treatment_protocol"), "current GSM does not record treatment" if language == "en" else "当前GSM未记录治疗方案"),
+        "Therapeutic regimen": "unknown: 降级抽取无法推断规范化治疗方案" if language == "zh" else "unknown: cannot infer normalized regimen",
+        "Therapeutic regimen ID": "",
+        "Additional information about the therapeutic regimen": "unknown: 降级抽取无法推断" if language == "zh" else "unknown: cannot infer",
+        "Drug type": "unknown: 降级抽取无法推断" if language == "zh" else "unknown: cannot infer",
+        "Administration dosage": "unknown: 降级抽取无法推断" if language == "zh" else "unknown: cannot infer",
+        "Cancer subtype recorded in the data source": _metadata_text(metadata.get("characteristics")),
+        "Cancer subtype": "unknown: 降级抽取无法推断规范化癌症亚型" if language == "zh" else "unknown: cannot infer normalized subtype",
+        "DOID of cancer subtype": "",
+        "Primary or Metastatic": "unknown: 降级抽取无法推断" if language == "zh" else "unknown: cannot infer",
+        "Pediatric oncology": "",
+        "Additional information about the cancer": "unknown: 降级抽取无法推断" if language == "zh" else "unknown: cannot infer",
+        **fact.model_dump(by_alias=True),
+        "Original response status": "unknown: 降级抽取无法推断" if language == "zh" else "unknown: cannot infer",
+        "Response group": "unknown: 降级抽取无法推断" if language == "zh" else "unknown: cannot infer",
+        "Response group category": "unknown: 降级抽取无法推断" if language == "zh" else "unknown: cannot infer",
+        "Source": "GEO",
+        "Reference(Pubmed ID)": pubmed,
+        "Platform": _platform(metadata),
+        "Species": species,
+        "EMT relevance": "unknown: 降级抽取无法推断EMT相关性" if language == "zh" else "unknown: cannot infer EMT relevance",
+    }
+    return {key: str(row[key]).strip() for key in SAMPLE_INFO_COLUMNS}
+
+
+def _build_fallback_row(
+    inputs: ExtractionInputs,
+    gse_id: str,
+    gsm_id: str,
+    facts: dict[str, GSMFacts | Exception],
+    language: str,
+) -> dict[str, str]:
+    """构造fallback GSM的输出行（GSE处理失败的样本）。"""
+    fact_value = facts.get(gsm_id)
+    fact = fact_value if isinstance(fact_value, GSMFacts) else GSMFacts.model_validate(_unknown_facts("GSM facts not extracted" if language == "en" else "GSM facts未抽取", language))
+    metadata = inputs.gsm_cache.get(gsm_id, {})
+    pubmed = _joined_metadata(inputs.gse_cache.get(gse_id, {}).get("pubmed_ids"), "GEO did not provide a PubMed ID" if language == "en" else "GEO未提供PubMed ID")
+    species = _joined_metadata(metadata.get("organism") or metadata.get("organism_ch1"), "current GSM has no species" if language == "en" else "当前GSM未提供物种")
+
+    original_gse = inputs.original_gse_mapping.get(gse_id, gse_id)
+    row = {
+        "scCT-DB dataset ID": "",
+        "Experiment design ID": f"{gse_id}_FALLBACK",
+        "Sample ID": gsm_id,
+        "Patient ID": gsm_id,  # Fallback没有配对信息
+        "Source dataset": gse_id,
+        "Original GSE ID": original_gse,
+        "Experiment design": "未识别实验设计(降级抽取): 该GSE的设计识别失败或GSE未被处理，此行仅包含GSM级别的基础信息" if language == "zh" else "Unidentified design (fallback extraction): design discovery failed, only GSM-level information available",
+        "Experiment design type": "Fallback",
+        "Therapeutic regimen recorded in the data source": _joined_metadata(metadata.get("treatment_protocol"), "no treatment protocol" if language == "en" else "未记录治疗方案"),
+        "Therapeutic regimen": "unknown: 降级抽取无法推断规范化治疗方案" if language == "zh" else "unknown: cannot infer",
+        "Therapeutic regimen ID": "",
+        "Additional information about the therapeutic regimen": "unknown: 降级抽取无法推断" if language == "zh" else "unknown: cannot infer",
+        "Drug type": "unknown: 降级抽取无法推断" if language == "zh" else "unknown: cannot infer",
+        "Administration dosage": "unknown: 降级抽取无法推断" if language == "zh" else "unknown: cannot infer",
+        "Cancer subtype recorded in the data source": _metadata_text(metadata.get("characteristics")),
+        "Cancer subtype": "unknown: 降级抽取无法推断规范化癌症亚型" if language == "zh" else "unknown: cannot infer",
+        "DOID of cancer subtype": "",
+        "Primary or Metastatic": "unknown: 降级抽取无法推断" if language == "zh" else "unknown: cannot infer",
+        "Pediatric oncology": "",
+        "Additional information about the cancer": "unknown: 降级抽取无法推断" if language == "zh" else "unknown: cannot infer",
+        **fact.model_dump(by_alias=True),
+        "Original response status": "unknown: 降级抽取无法推断" if language == "zh" else "unknown: cannot infer",
+        "Response group": "unknown: 降级抽取无法推断" if language == "zh" else "unknown: cannot infer",
+        "Response group category": "unknown: 降级抽取无法推断" if language == "zh" else "unknown: cannot infer",
+        "Source": "GEO",
+        "Reference(Pubmed ID)": pubmed,
+        "Platform": _platform(metadata),
+        "Species": species,
+        "EMT relevance": "unknown: 降级抽取无法推断EMT相关性" if language == "zh" else "unknown: cannot infer",
+    }
+    return {key: str(row[key]).strip() for key in SAMPLE_INFO_COLUMNS}
+
+
+def _find_gse_for_gsm(inputs: ExtractionInputs, gsm_id: str) -> str:
+    """查找GSM所属的GSE。"""
+    for gse_id, gse_meta in inputs.gse_cache.items():
+        sample_ids = gse_meta.get("sample_ids", [])
+        if gsm_id in sample_ids:
+            return gse_id
+    return "Unknown"
+
+
+def merge_rows(inputs: ExtractionInputs, gse_results: dict[str, GSEResult], facts: dict[str, GSMFacts | Exception], language: str = "zh") -> tuple[list[dict[str, str]], list[dict[str, str]], list[dict[str, str]], list[dict[str, str]]]:
+    """将设计和单 GSM 事实合并为主表、uncertain 表、unassigned 表和 fallback 表。
 
     Args:
         inputs: 已加载的 GSE/GSM 缓存及官方成员关系。
@@ -529,64 +685,153 @@ def merge_rows(inputs: ExtractionInputs, gse_results: dict[str, GSEResult], fact
         facts: GSM 编号到 Stage 2 事实结果或异常的映射。
 
     Returns:
-        按数据集、实验设计和样本编号排序的最终表格行。
+        ``(main_rows, uncertain_rows, unassigned_rows, fallback_rows)``，分别对应4个输出表。
 
     Raises:
         ValueError: 最终结果中出现重复的复合主键时抛出。
     """
     rows = []
+    uncertain_rows = []
+    unassigned_rows = []
+
+    # 收集所有已处理的GSM (主表 + uncertain + unassigned)
+    processed_gsms = set()
+
     for gse_id, result in gse_results.items():
+        # 处理已分配到设计的GSM
         for item in result.designs:
             status = item.design.get("status")
-            # include 时序设计与 exclude 非时序设计进入主表；uncertain 只进 GSE 简报。
-            if status not in ("include", "exclude"):
-                continue
-            if item.error and "重复设计ID" in item.error:
-                continue
-            design_type = "时序" if status == "include" else "非时序"
             for gsm_id in item.members:
-                # Stage 1 已纳入设计的 GSM 必须保留；单个任务失败或字段未知时使用 unknown 占位。
-                fact_value = facts.get(gsm_id)
-                fact = fact_value if isinstance(fact_value, GSMFacts) else GSMFacts.model_validate(_unknown_facts("GSM fact extraction failed" if language == "en" else "GSM事实抽取失败", language))
-                relation = item.relations.get(gsm_id) or _unknown_relationship(gsm_id, "relationship task request failed" if language == "en" else "关系字段任务请求失败", language)
-                metadata = inputs.gsm_cache[gsm_id]
-                pubmed = _joined_metadata(inputs.gse_cache[gse_id].get("pubmed_ids"), "GEO did not provide a PubMed ID" if language == "en" else "GEO未提供PubMed ID")
-                species = _joined_metadata(metadata.get("organism") or metadata.get("organism_ch1"), "current GSM has no species" if language == "en" else "当前GSM未提供物种")
-                # 模型字段与确定性字段在此唯一汇合；固定空列只用于兼容 scCT-DB 契约。
-                row = {
-                    "scCT-DB dataset ID": "",
-                    "Experiment design ID": item.design["design_id"],
-                    **relation,
-                    "Source dataset": gse_id,
-                    "Experiment design": item.design["experiment_design"],
-                    "Experiment design type": design_type,
-                    "Therapeutic regimen ID": "",
-                    "DOID of cancer subtype": "",
-                    "Pediatric oncology": "",
-                    **fact.model_dump(by_alias=True),
-                    "Source": "GEO",
-                    "Reference(Pubmed ID)": pubmed,
-                    "Platform": _platform(metadata),
-                    "Species": species,
-                    "EMT relevance": item.design["emt_relevance"],
-                }
-                # 非时序设计下时序强相关字段标记为不适用，其余列照常抽取。
-                if status == "exclude":
-                    for column in NONTIMECOURSE_BLANKED_COLUMNS:
-                        row[column] = NONTIMECOURSE_MARKER
-                rows.append({key: str(row[key]).strip() for key in SAMPLE_INFO_COLUMNS})
-    # 同一 GSM 可属于多个共享 Baseline 设计，因此唯一键必须包含 Experiment design ID。
+                row = _build_row(inputs, gse_id, item, gsm_id, facts, language)
+                if status in ("include", "exclude"):
+                    rows.append(row)
+                    processed_gsms.add(gsm_id)
+                elif status == "uncertain":
+                    uncertain_rows.append(row)
+                    processed_gsms.add(gsm_id)
+
+        # 处理unassigned GSM
+        for unassigned_item in result.unassigned:
+            gsm_id = unassigned_item["gsm_id"]
+            reason = unassigned_item["reason"]
+
+            # 为unassigned GSM构建行
+            row = _build_unassigned_row(inputs, gse_id, gsm_id, reason, facts, language)
+            unassigned_rows.append(row)
+            processed_gsms.add(gsm_id)
+
+    # 收集所有cache中的GSM
+    all_gsms = set(inputs.gsm_cache.keys())
+
+    # Fallback: 未被任何表覆盖的GSM
+    fallback_gsms = all_gsms - processed_gsms
+    fallback_rows = []
+
+    for gsm_id in sorted(fallback_gsms):
+        # 找到该GSM所属的GSE
+        gse_id = _find_gse_for_gsm(inputs, gsm_id)
+
+        # 构建fallback行
+        row = _build_fallback_row(inputs, gse_id, gsm_id, facts, language)
+        fallback_rows.append(row)
+
+    # 验证唯一性
     keys = [(r["Source dataset"], r["Experiment design ID"], r["Sample ID"]) for r in rows]
     if len(keys) != len(set(keys)):
-        duplicates = [
-            f"{gse}/{design_id}/{gsm}"
-            for (gse, design_id, gsm), count in Counter(keys).items()
-            if count > 1
-        ]
-        preview = ", ".join(sorted(duplicates)[:20])
-        suffix = f"; first duplicate keys: {preview}" if preview else ""
-        raise ValueError(f"duplicate final sample_info key{suffix}")
-    return sorted(rows, key=lambda r: (r["Source dataset"], r["Experiment design ID"], r["Sample ID"]))
+        raise ValueError("duplicate final sample_info key")
+    uncertain_keys = [(r["Source dataset"], r["Experiment design ID"], r["Sample ID"]) for r in uncertain_rows]
+    if len(uncertain_keys) != len(set(uncertain_keys)):
+        raise ValueError("duplicate final sample_info_uncertain key")
+
+    sort_key = lambda r: (r["Source dataset"], r["Experiment design ID"], r["Sample ID"])
+    return (
+        sorted(rows, key=sort_key),
+        sorted(uncertain_rows, key=sort_key),
+        sorted(unassigned_rows, key=sort_key),
+        sorted(fallback_rows, key=sort_key)
+    )
+
+
+def build_rerun_manifest(
+    gse_results: dict[str, GSEResult],
+    facts: dict[str, GSMFacts | Exception],
+) -> list[dict[str, str]]:
+    """Build structured rerun hints from Stage 1/2 failures."""
+    rows: list[dict[str, str]] = []
+
+    def add_row(**kwargs: str | None) -> None:
+        row = {column: "" for column in RERUN_MANIFEST_COLUMNS}
+        for key, value in kwargs.items():
+            if key in row and value is not None:
+                row[key] = str(value)
+        rows.append(row)
+
+    for gse_id, result in gse_results.items():
+        if result.fatal:
+            reason = next((x for x in result.errors if x.startswith("GSE核心任务失败：")), "GSE核心任务失败")
+            add_row(
+                gse_id=gse_id,
+                reason_type="discovery",
+                task_name="discover_experiment_designs",
+                stage="stage1_discovery",
+                scope="gse",
+                reason=reason,
+                source="gse_results.errors",
+                entity_id=gse_id,
+            )
+        for item in result.unassigned:
+            reason = item.get("reason", "")
+            if reason.startswith("GSM分配批次失败："):
+                add_row(
+                    gse_id=gse_id,
+                    gsm_id=item.get("gsm_id", ""),
+                    reason_type="assignment",
+                    task_name="assign_gsms_to_designs",
+                    stage="stage1_assignment",
+                    scope="gse_chunk",
+                    reason=reason,
+                    source="gse_results.unassigned",
+                    entity_id=item.get("gsm_id", ""),
+                )
+        for design in result.designs:
+            if not design.error:
+                continue
+            design_id = design.design.get("design_id", "")
+            for member in design.members:
+                add_row(
+                    gse_id=gse_id,
+                    gsm_id=member,
+                    design_id=design_id,
+                    reason_type="relationship",
+                    task_name="extract_design_relationships",
+                    stage="stage1_relationship",
+                    scope="design_chunk",
+                    reason=design.error,
+                    source="gse_results.designs.error",
+                    entity_id=f"{gse_id}__{design_id}",
+                )
+    for gsm_id, fact in facts.items():
+        if isinstance(fact, Exception):
+            add_row(
+                gsm_id=gsm_id,
+                reason_type="facts",
+                task_name="extract_gsm_facts",
+                stage="stage2_facts",
+                scope="gsm",
+                reason=str(fact),
+                source="facts.exception",
+                entity_id=gsm_id,
+            )
+    sort_key = lambda r: (r["gse_id"], r["stage"], r["design_id"], r["gsm_id"], r["reason"])
+    unique_rows: list[dict[str, str]] = []
+    seen = set()
+    for row in sorted(rows, key=sort_key):
+        key = tuple(row[column] for column in RERUN_MANIFEST_COLUMNS)
+        if key in seen:
+            continue
+        seen.add(key)
+        unique_rows.append(row)
+    return unique_rows
 
 
 def build_graph(inputs: ExtractionInputs, runner: StructuredTaskRunner, registry: TaskRegistry,
@@ -617,6 +862,9 @@ def build_graph(inputs: ExtractionInputs, runner: StructuredTaskRunner, registry
         gse_results: dict[str, GSEResult]
         facts: dict[str, GSMFacts | Exception]
         rows: list[dict[str, str]]
+        uncertain_rows: list[dict[str, str]]
+        unassigned_rows: list[dict[str, str]]
+        fallback_rows: list[dict[str, str]]
 
     def prepare(state: dict[str, Any]) -> dict[str, Any]:
         """汇总 Stage 2 需要处理的全部唯一 GSM。
@@ -667,12 +915,18 @@ def build_graph(inputs: ExtractionInputs, runner: StructuredTaskRunner, registry
 
             Returns:
                 成功时返回结构化 GSM 事实，失败时返回捕获的异常。
+
+            Raises:
+                Exception: 当遇到 token quota 不足错误时立即向上抛出。
             """
             try:
                 context = card(gsm, inputs.gsm_cache[gsm], FACT_FIELDS)
                 return runner.run(registry.get("extract_gsm_facts"), context, gsm, context)
             except Exception as exc:
-                # GSM 失败只影响自身，合并时将使用 unknown 占位。
+                # 检查是否为 token quota 不足错误，如果是则立即抛出
+                if runner._is_quota_exceeded_error(exc):
+                    raise
+                # 其他 GSM 失败只影响自身，合并时将使用 unknown 占位。
                 return exc
 
         facts = _bounded_parallel_map(
@@ -690,7 +944,8 @@ def build_graph(inputs: ExtractionInputs, runner: StructuredTaskRunner, registry
             包含最终 ``rows`` 的状态增量。
         """
         # 两个阶段都完成后，按 GSM 和设计关系拼接最终行。
-        return {"rows": merge_rows(inputs, state["gse_results"], state["facts"], registry.language)}
+        rows, uncertain_rows, unassigned_rows, fallback_rows = merge_rows(inputs, state["gse_results"], state["facts"], registry.language)
+        return {"rows": rows, "uncertain_rows": uncertain_rows, "unassigned_rows": unassigned_rows, "fallback_rows": fallback_rows}
 
     # prepare 完成后两分支并行；LangGraph 只在二者都完成时触发确定性合并。
     graph = StateGraph(PipelineState)
@@ -722,12 +977,15 @@ def _write_csv_atomic(
         Path(raw).unlink(missing_ok=True)
 
 
-def write_outputs(rows: list[dict[str, str]], output_dir: Path) -> Path:
-    """将完整主表及其临时窄表原子写入固定列顺序的 CSV。
+def write_outputs(rows: list[dict[str, str]], uncertain_rows: list[dict[str, str]], unassigned_rows: list[dict[str, str]], fallback_rows: list[dict[str, str]], output_dir: Path) -> Path:
+    """将主表、uncertain表、unassigned表、fallback表及窄表原子写入固定列顺序的 CSV。
 
     Args:
-        rows: 已按照 ``SAMPLE_INFO_COLUMNS`` 组织的最终表格行。
-        output_dir: ``sample_info.csv`` 和 ``sample_info_narrow.csv`` 的输出目录。
+        rows: 已按照 ``SAMPLE_INFO_COLUMNS`` 组织的主表行。
+        uncertain_rows: 已按照 ``SAMPLE_INFO_COLUMNS`` 组织的 uncertain 行。
+        unassigned_rows: 已按照 ``SAMPLE_INFO_COLUMNS`` 组织的 unassigned 行。
+        fallback_rows: 已按照 ``SAMPLE_INFO_COLUMNS`` 组织的 fallback 行。
+        output_dir: 输出目录。
 
     Returns:
         已写入的 ``sample_info.csv`` 路径。
@@ -736,8 +994,33 @@ def write_outputs(rows: list[dict[str, str]], output_dir: Path) -> Path:
         OSError: 创建目录、写入、同步或替换文件失败时抛出。
     """
     output_dir.mkdir(parents=True, exist_ok=True)
+
+    # 写入主表
     path = output_dir / "sample_info.csv"
     _write_csv_atomic(rows, path, SAMPLE_INFO_COLUMNS)
+
+    # 写入uncertain表
+    _write_csv_atomic(
+        uncertain_rows,
+        output_dir / "sample_info_uncertain.csv",
+        SAMPLE_INFO_COLUMNS,
+    )
+
+    # 写入unassigned表
+    _write_csv_atomic(
+        unassigned_rows,
+        output_dir / "sample_info_unassigned.csv",
+        SAMPLE_INFO_COLUMNS,
+    )
+
+    # 写入fallback表
+    _write_csv_atomic(
+        fallback_rows,
+        output_dir / "sample_info_fallback.csv",
+        SAMPLE_INFO_COLUMNS,
+    )
+
+    # 写入窄表（仅主表）
     narrow_rows = [
         {column: row[column] for column in SAMPLE_INFO_NARROW_COLUMNS}
         for row in rows
@@ -747,4 +1030,13 @@ def write_outputs(rows: list[dict[str, str]], output_dir: Path) -> Path:
         output_dir / "sample_info_narrow.csv",
         SAMPLE_INFO_NARROW_COLUMNS,
     )
+
+    return path
+
+
+def write_rerun_manifest(rows: list[dict[str, str]], output_dir: Path) -> Path:
+    """Write rerun manifest as a stable CSV artifact."""
+    output_dir.mkdir(parents=True, exist_ok=True)
+    path = output_dir / "rerun_manifest.csv"
+    _write_csv_atomic(rows, path, RERUN_MANIFEST_COLUMNS)
     return path

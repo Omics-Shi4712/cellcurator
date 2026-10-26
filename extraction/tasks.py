@@ -21,6 +21,27 @@ from .config import ExecutionSettings
 
 OutputT = TypeVar("OutputT", bound=BaseModel)
 
+QUOTA_EXCEEDED_MARKERS = (
+    "local:pre_consume_token_quota_failed",
+    "token quota is not enough",
+    "quota is not enough",
+    "token quota exhausted",
+    "quota exhausted",
+    "invalid tokens multiple times",  # 429 错误：token 无效或频繁调用
+    "error code: 401",  # 401 认证错误，通常是 quota 或 token 问题
+    "error code: 429",  # 429 速率限制错误
+)
+
+
+def _strip_json_fence(value: str) -> str:
+    """移除LLM返回的markdown代码块包裹，如 ```json {...} ```。"""
+    text = value.strip()
+    if text.startswith("```") and text.endswith("```"):
+        lines = text.splitlines()
+        if len(lines) >= 3:
+            return "\n".join(lines[1:-1]).strip()
+    return text
+
 
 def stable_hash(value: Any) -> str:
     """对可 JSON 序列化内容计算稳定 hash，用作缓存身份的一部分。"""
@@ -127,6 +148,12 @@ class StructuredTaskRunner:
         with self._stats_lock:
             self.attempts.append(record)
 
+    @staticmethod
+    def _is_quota_exceeded_error(error: Exception) -> bool:
+        """识别余额不足类 403；这类错误继续重试没有意义。"""
+        text = str(error).lower()
+        return any(marker in text for marker in QUOTA_EXCEEDED_MARKERS)
+
     def execution_report(self) -> dict[str, Any]:
         """汇总当前进程内的缓存命中、调用尝试和重试情况。
 
@@ -205,7 +232,7 @@ class StructuredTaskRunner:
                 raw = self._invoke(spec, prompt, entity_id, attempt)
             except Exception as exc:
                 self._record_attempt(spec, entity_id, attempt, started_at, "failure", "model_call", exc)
-                if attempt == self.execution.max_attempts:
+                if self._is_quota_exceeded_error(exc) or attempt == self.execution.max_attempts:
                     self._increment_stat("failures")
                     raise
             else:
@@ -271,13 +298,39 @@ class StructuredTaskRunner:
         if isinstance(response, spec.output_model):
             return response
         if isinstance(response, dict) and "raw" in response:
-            return response["raw"]
+            raw_content = response["raw"]
+            # 如果LangChain返回的raw是AIMessage，提取其content
+            if hasattr(raw_content, "content"):
+                raw_content = raw_content.content
+            # 如果是字符串且包含JSON fence，尝试清理后手动解析
+            if isinstance(raw_content, str) and raw_content.strip().startswith("```"):
+                try:
+                    cleaned = _strip_json_fence(raw_content)
+                    parsed = json.loads(cleaned)
+                    return spec.output_model.model_validate(parsed)
+                except Exception:
+                    # 清理失败，返回原始raw让后续_parse处理
+                    pass
+            return raw_content
         return response
 
     @staticmethod
     def _parse(spec: TaskSpec[OutputT], raw: Any) -> OutputT:
-        """把模型返回统一转换为当前任务声明的 Pydantic 类型。"""
-        return raw if isinstance(raw, spec.output_model) else spec.output_model.model_validate(raw)
+        """把模型返回统一转换为当前任务声明的 Pydantic 类型。
+
+        处理三种情况：
+        1. 已经是目标模型实例 → 直接返回
+        2. 字符串（可能被markdown包裹）→ 清理后解析为JSON再验证
+        3. 字典或其他 → 直接验证
+        """
+        if isinstance(raw, spec.output_model):
+            return raw
+        if isinstance(raw, str):
+            # 移除可能的markdown代码块包裹，然后解析JSON
+            cleaned = _strip_json_fence(raw)
+            parsed = json.loads(cleaned)
+            return spec.output_model.model_validate(parsed)
+        return spec.output_model.model_validate(raw)
 
     def _read(self, path: Path, spec: TaskSpec[OutputT], source_metadata: Any,
               validator: Callable[[OutputT], None] | None) -> OutputT | None:

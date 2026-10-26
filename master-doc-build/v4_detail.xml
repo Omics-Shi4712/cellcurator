@@ -1,0 +1,25 @@
+<h2>v4（2026-09-09）</h2>
+<h3>本版变更</h3>
+<ul>
+<li>样本信息抽取主流程升级：`extract_sample_info.py` 从一次性执行入口增强为支持断点续跑、任务缓存复用、阶段完成检测与 rerun manifest 输出的恢复式流程</li>
+<li>新增原始 GSE 来源追踪：`query/geo_query.py` 输出 `original_gse_id`，`extraction/inputs.py` 与主表合并逻辑同步引入 `Original GSE ID` 列，用于 superseries/subseries 场景溯源</li>
+<li>主表合并策略细化：`extraction/pipeline.py` 支持标准行、unassigned 行与 fallback 行构建；`uncertain` 设计不进入主表，改为单独输出到 `sample_info_uncertain.csv`</li>
+<li>非时序（exclude）设计字段策略更新：不再强制把 `Sampling time` 置为“不适用-非时序”，改为保留事实抽取结果；其余 4 个时序强相关字段继续统一标记</li>
+<li>cell audit 增强：`extraction/cell_audit.py` 新增 `corrected_value` 建议修正值、抽取失败占位值识别、行/设计级缓存键与断点续跑能力</li>
+<li>任务执行鲁棒性增强：`extraction/tasks.py` 增加 fenced JSON 清洗、字符串 JSON 解析，以及 quota / 401 / 429 类错误识别，避免无意义重试</li>
+<li>设计 ID 稳定性增强：`extraction/validation.py` 将 `subject_model_scope`、`intervention_arm`、`time_relationship` 纳入稳定哈希，降低成员集相同但语义不同的设计冲突风险</li>
+<li>提示词约束修正：`extraction/prompts.py` 明确 GSM 可归入 `exclude` 设计，避免把符合非时序设计的样本误归为 `unassigned`</li>
+<li>查询与转换入口保持稳定：`query.py`、`conversion.py`、`evaluate_sample_info.py` 与 `conversion/` 目录无实质改动</li>
+</ul>
+<h3>接口与输出层变化</h3>
+<ul>
+<li>`mapping.csv` 新增 `original_gse_id` 列，供后续 Step 2 保留原始入口 GSE 上下文</li>
+<li>样本主表新增 `Original GSE ID` 列</li>
+<li>输出产物新增 `sample_info_uncertain.csv` 与 `sample_info_narrow.csv`，用于承载 uncertain 设计和窄表视图</li>
+<li>支持生成 rerun manifest，用于记录失败实体、阶段、任务名、来源和重跑原因</li>
+</ul>
+<h3>文档与发布说明</h3>
+<ul>
+<li>README 已更新，以反映 uncertain 设计分流、非时序字段策略变化，以及新增输出产物</li>
+<li>新增 v3 → v4 版本对比文档：`/gpfs/hybrid/zzh/work/GEO/cellcurator_docs/cellcurator_v3_to_v4_upgrade_guide.md`</li>
+</ul>

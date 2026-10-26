@@ -499,7 +499,7 @@ class GEO_Solver:
         return new_gsms, new_pmids
 
     def get_mapping_df(self, id_df: pd.DataFrame|None = None, pubmed_id_col: str = "pubmed_id", geo_id_col: str = "gsm_id") -> pd.DataFrame:
-        """Return a DataFrame with columns pubmed_id, gse_id, gsm_id.
+        """Return a DataFrame with columns pubmed_id, gse_id, gsm_id, original_gse_id.
 
         If id_df is provided, copy extra columns from id_df into mapping_df by
         matching each mapping row against id_df rows.  Match strategy (in order):
@@ -508,6 +508,9 @@ class GEO_Solver:
           2. pubmed_id_col — mapping_df.pubmed_id contains the value (handles
              comma-joined multi-pubmed strings)
         All columns in id_df except pubmed_id_col and geo_id_col are copied over.
+
+        original_gse_id: always same as gse_id at Step 1. Will be used by Step 2 to track
+        superseries when gse_id is replaced by subseries.
         """
         rows = []
         for gse_id, info in self.cache_gse.items():
@@ -518,11 +521,21 @@ class GEO_Solver:
 
             if sample_ids:
                 for gsm in sample_ids:
-                    rows.append({"pubmed_id": pubmed_ids_str, "gse_id": gse_id, "gsm_id": gsm})
+                    rows.append({
+                        "pubmed_id": pubmed_ids_str,
+                        "gse_id": gse_id,
+                        "gsm_id": gsm,
+                        "original_gse_id": gse_id  # Step 1: original = current gse
+                    })
             else:
-                rows.append({"pubmed_id": pubmed_ids_str if pubmed_ids_str else None, "gse_id": gse_id, "gsm_id": None})
+                rows.append({
+                    "pubmed_id": pubmed_ids_str if pubmed_ids_str else None,
+                    "gse_id": gse_id,
+                    "gsm_id": None,
+                    "original_gse_id": gse_id  # Step 1: original = current gse
+                })
 
-        mapping_df = pd.DataFrame(rows, columns=["pubmed_id", "gse_id", "gsm_id"])
+        mapping_df = pd.DataFrame(rows, columns=["pubmed_id", "gse_id", "gsm_id", "original_gse_id"])
 
         if id_df is None or id_df.empty:
             return mapping_df

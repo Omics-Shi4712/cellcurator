@@ -99,6 +99,7 @@ def assignment_prompt(context: dict[str, Any]) -> str:
 - gsm_ids：列出有证据属于该设计的输入 GSM ID，只能引用当前批次中的真实 ID。
 - unassigned_gsms.gsm_id：原样返回无法可靠分配的输入 GSM ID。
 - unassigned_gsms.reason：具体说明无法归入任何已定义设计的原因。
+- 重要：design 的 status=include、exclude、uncertain 只是设计状态，不是“能否分配”的限制。若 GSM 的证据符合某个 exclude 设计，仍应把它分配到该设计；不能仅因为该设计是 exclude 就把 GSM 放入 unassigned_gsms。
 输出：{{"design_assignments":[{{"design_key":"D1","gsm_ids":["GSM..."]}}],"unassigned_gsms":[{{"gsm_id":"GSM...","reason":"中文"}}]}}。
 输入：{_json(context)}"""
 

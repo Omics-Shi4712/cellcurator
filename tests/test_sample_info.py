@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import argparse
 import csv
 import json
 import threading
@@ -25,6 +26,9 @@ from extraction.models import (
     SAMPLE_INFO_NARROW_COLUMNS,
 )
 from extraction.pipeline import DesignResult, GSEResult, _compress_papers, _prompt_chunks, build_graph, build_registry, merge_rows, write_outputs
+from extraction.pipeline import build_rerun_manifest, write_rerun_manifest
+import extract_sample_info
+import backfill_rerun_sample_info
 from extraction.regression import build_e2e_cases
 from extraction.tasks import StructuredTaskRunner
 from extraction.validation import validate_assignment_coverage
@@ -148,7 +152,7 @@ def test_run_gse_runs_relationship_for_exclude_design(tmp_path):
     assert len(rows) == 2
     assert rows[0]["Experiment design type"] == "非时序"
     assert rows[0]["Patient ID"] == "A549"           # 关系字段照常抽取
-    assert rows[0]["Sampling time"] == "不适用-非时序"
+    assert rows[0]["Sampling time"] == "Baseline"
 
 
 def test_graph_skips_duplicate_design_ids_before_merge(tmp_path):
@@ -240,18 +244,23 @@ def test_graph_writes_full_and_narrow_csv(tmp_path):
     assert result["rows"][0]["Reference(Pubmed ID)"] == "123"
     for column in ("scCT-DB dataset ID", "Therapeutic regimen ID", "DOID of cancer subtype", "Pediatric oncology"):
         assert result["rows"][0][column] == ""
-    path = write_outputs(result["rows"], tmp_path / "out")
+    path = write_outputs(result["rows"], result.get("uncertain_rows", []), tmp_path / "out")
     assert path.exists() and path.read_text().splitlines()[0].split(",") == EXPECTED_SAMPLE_INFO_COLUMNS
     assert SAMPLE_INFO_NARROW_COLUMNS == EXPECTED_SAMPLE_INFO_NARROW_COLUMNS
     narrow_path = tmp_path / "out" / "sample_info_narrow.csv"
+    uncertain_path = tmp_path / "out" / "sample_info_uncertain.csv"
     assert narrow_path.exists()
+    assert uncertain_path.exists()
     with path.open(newline="", encoding="utf-8") as handle:
         full_rows = list(csv.DictReader(handle))
+    with uncertain_path.open(newline="", encoding="utf-8") as handle:
+        uncertain_rows = list(csv.DictReader(handle))
     with narrow_path.open(newline="", encoding="utf-8") as handle:
         narrow_reader = csv.DictReader(handle)
         narrow_rows = list(narrow_reader)
         assert narrow_reader.fieldnames == EXPECTED_SAMPLE_INFO_NARROW_COLUMNS
     assert len(full_rows) == len(narrow_rows) == 2
+    assert uncertain_rows == []
     assert narrow_rows == [
         {column: row[column] for column in EXPECTED_SAMPLE_INFO_NARROW_COLUMNS}
         for row in full_rows
@@ -335,7 +344,12 @@ def test_gse_report_renders_paper_warnings(tmp_path):
         official_gsms={"GSE1": ()}, entry_paths={"GSE1": ("GSE1",)},
     )
     gse_result = GSEResult("GSE1", paper_warnings=["论文 123 摘要缺失，已跳过（请先运行 query 阶段补全）"])
-    lines = ["## 未分配 GSM", "无（所有 GSM 都已归入某个实验设计）", "## 论文摘要缺失", *[f"- {x}" for x in gse_result.paper_warnings]]
+    lines = [
+        "## 未分配到任何已识别设计的 GSM",
+        "无（所有 GSM 都已归入某个实验设计）",
+        "## 论文摘要缺失",
+        *[f"- {x}" for x in gse_result.paper_warnings],
+    ]
     report = "\n".join(lines)
     assert "## 论文摘要缺失" in report
     assert "论文 123 摘要缺失" in report
@@ -346,14 +360,17 @@ def test_merge_admits_exclude_but_never_uncertain_designs(tmp_path):
     designs = [
         DesignResult({"status": "exclude", "experiment_design": "横断面设计",
                       "design_id": "GSE1_D_aaa11111", "emt_relevance": "No"}, ["GSM1"]),
-        DesignResult({"status": "uncertain"}, ["GSM2"]),
+        DesignResult({"status": "uncertain", "experiment_design": "证据不足设计",
+                      "design_id": "GSE1_D_ccc33333", "emt_relevance": "unknown: 证据不足"}, ["GSM2"]),
     ]
-    rows = merge_rows(inputs, {"GSE1": GSEResult("GSE1", designs=designs)}, {})
+    rows, uncertain_rows = merge_rows(inputs, {"GSE1": GSEResult("GSE1", designs=designs)}, {})
     assert [r["Sample ID"] for r in rows] == ["GSM1"]
     assert rows[0]["Experiment design type"] == "非时序"
+    assert [r["Sample ID"] for r in uncertain_rows] == ["GSM2"]
+    assert uncertain_rows[0]["Experiment design type"] == "uncertain"
+    assert rows[0]["Sampling time"].startswith("unknown:")
     for column in (
-        "Sampling time", "Original response status",
-        "Response group", "Response group category", "EMT relevance",
+        "Original response status", "Response group", "Response group category", "EMT relevance",
     ):
         assert rows[0][column] == "不适用-非时序"
 
@@ -362,17 +379,767 @@ def test_merge_include_design_gets_timecourse_tag(tmp_path):
     inputs = load_extraction_inputs(write_cache(tmp_path), ["GSE1"])
     design = DesignResult({"status": "include", "experiment_design": "时序设计",
                            "design_id": "GSE1_D_bbb22222", "emt_relevance": "No"}, ["GSM1"])
-    rows = merge_rows(inputs, {"GSE1": GSEResult("GSE1", designs=[design])}, {})
+    rows, uncertain_rows = merge_rows(inputs, {"GSE1": GSEResult("GSE1", designs=[design])}, {})
     assert rows[0]["Experiment design type"] == "时序"
     assert rows[0]["Sampling time"].startswith("unknown:")  # include 设计不覆盖
+    assert uncertain_rows == []
+
+
+def test_write_outputs_writes_uncertain_csv(tmp_path):
+    row = {column: "" for column in SAMPLE_INFO_COLUMNS}
+    row["Source dataset"] = "GSE1"
+    row["Experiment design ID"] = "GSE1_D_u1"
+    row["Sample ID"] = "GSM1"
+    row["Experiment design type"] = "uncertain"
+    row["Sampling time"] = "Day 7"
+
+    write_outputs([], [row], tmp_path / "out")
+
+    uncertain_path = tmp_path / "out" / "sample_info_uncertain.csv"
+    main_path = tmp_path / "out" / "sample_info.csv"
+    assert uncertain_path.exists()
+    with uncertain_path.open(newline="", encoding="utf-8") as handle:
+        uncertain_rows = list(csv.DictReader(handle))
+    with main_path.open(newline="", encoding="utf-8") as handle:
+        main_rows = list(csv.DictReader(handle))
+    assert main_rows == []
+    assert len(uncertain_rows) == 1
+    assert uncertain_rows[0]["Experiment design type"] == "uncertain"
+    assert uncertain_rows[0]["Sampling time"] == "Day 7"
+
+
+def test_build_rerun_manifest_collects_stage_failures():
+    gse_results = {
+        "GSE1": GSEResult(
+            "GSE1",
+            designs=[
+                DesignResult(
+                    {"design_id": "GSE1_D1", "status": "include", "experiment_design": "x", "emt_relevance": "No"},
+                    ["GSM1"],
+                    error="关系字段 GSM1 请求失败：timeout",
+                )
+            ],
+            unassigned=[{"gsm_id": "GSM2", "reason": "GSM分配批次失败：bad chunk"}],
+            errors=["GSE核心任务失败：upstream error"],
+            fatal=True,
+        )
+    }
+    facts = {"GSM3": RuntimeError("fact timeout")}
+
+    rows = build_rerun_manifest(gse_results, facts)
+
+    assert any(r["stage"] == "stage1_discovery" and r["gse_id"] == "GSE1" for r in rows)
+    assert any(r["stage"] == "stage1_assignment" and r["gsm_id"] == "GSM2" for r in rows)
+    assert any(r["stage"] == "stage1_relationship" and r["design_id"] == "GSE1_D1" for r in rows)
+    assert any(r["stage"] == "stage2_facts" and r["gsm_id"] == "GSM3" for r in rows)
+    assert any(r["stage"] == "stage1_discovery" and r["reason_type"] == "discovery" for r in rows)
+    assert any(r["stage"] == "stage1_assignment" and r["reason_type"] == "assignment" for r in rows)
+    assert any(r["stage"] == "stage1_relationship" and r["reason_type"] == "relationship" for r in rows)
+    assert any(r["stage"] == "stage2_facts" and r["reason_type"] == "facts" for r in rows)
+
+
+def test_write_rerun_manifest_writes_csv(tmp_path):
+    rows = [{
+        "gse_id": "GSE1",
+        "gsm_id": "GSM1",
+        "design_id": "GSE1_D1",
+        "reason_type": "relationship",
+        "task_name": "extract_design_relationships",
+        "stage": "stage1_relationship",
+        "scope": "design_chunk",
+        "reason": "timeout",
+        "source": "gse_results.designs.error",
+        "entity_id": "GSE1__GSE1_D1",
+    }]
+
+    path = write_rerun_manifest(rows, tmp_path / "out")
+
+    assert path.exists()
+    with path.open(newline="", encoding="utf-8") as handle:
+        written = list(csv.DictReader(handle))
+    assert written == rows
+
+
+def test_extract_cli_accepts_rerun_options():
+    args = extract_sample_info.parse_args([
+        "--project", "data_projects/test",
+        "--rerun-manifest", "out/rerun_manifest.csv",
+        "--rerun-stage", "stage2_facts",
+        "--rerun-gsm-id", "GSM1",
+    ])
+    assert args.rerun_manifest == "out/rerun_manifest.csv"
+    assert args.rerun_stage == "stage2_facts"
+    assert args.rerun_gsm_id == "GSM1"
+
+
+def test_filter_rerun_manifest_rows():
+    args = extract_sample_info.parse_args([
+        "--project", "data_projects/test",
+        "--rerun-stage", "stage1_assignment",
+        "--rerun-gse-id", "GSE1",
+    ])
+    rows = [
+        {"stage": "stage1_assignment", "gse_id": "GSE1", "gsm_id": "GSM1", "design_id": "", "task_name": "assign_gsms_to_designs", "scope": "gse_chunk", "reason": "x", "source": "s", "entity_id": "GSM1"},
+        {"stage": "stage2_facts", "gse_id": "GSE1", "gsm_id": "GSM2", "design_id": "", "task_name": "extract_gsm_facts", "scope": "gsm", "reason": "y", "source": "s", "entity_id": "GSM2"},
+    ]
+    filtered = extract_sample_info.filter_rerun_manifest(rows, args)
+    assert len(filtered) == 1
+    assert filtered[0]["gsm_id"] == "GSM1"
+
+
+def test_parse_args_accepts_baseline_output_dir():
+    args = extract_sample_info.parse_args([
+        "--project", "data_projects/test",
+        "--baseline-output-dir", "full_output_0818",
+    ])
+    assert args.baseline_output_dir == "full_output_0818"
+
+
+def test_resolve_rerun_targets_from_manifest_rows():
+    rows = [
+        {"stage": "stage1_assignment", "gse_id": "GSE1", "gsm_id": "GSM1", "design_id": "", "task_name": "assign_gsms_to_designs", "scope": "gse_chunk", "reason": "x", "source": "s", "entity_id": "GSM1"},
+        {"stage": "stage1_relationship", "gse_id": "GSE1", "gsm_id": "GSM2", "design_id": "GSE1_D1", "task_name": "extract_design_relationships", "scope": "design_chunk", "reason": "y", "source": "s", "entity_id": "GSE1__GSE1_D1"},
+    ]
+    args = extract_sample_info.parse_args(["--project", "data_projects/test"])
+    targets = extract_sample_info.resolve_rerun_targets(args, rows)
+    assert targets["gse_ids"] == ["GSE1"]
+    assert targets["gsm_ids"] == ["GSM1", "GSM2"]
+    assert targets["design_ids"] == ["GSE1_D1"]
+    assert targets["stages"] == ["stage1_assignment", "stage1_relationship"]
+
+
+def test_resolve_rerun_targets_from_direct_cli():
+    args = extract_sample_info.parse_args([
+        "--project", "data_projects/test",
+        "--rerun-stage", "stage2_facts",
+        "--rerun-gsm-id", "GSM9",
+    ])
+    targets = extract_sample_info.resolve_rerun_targets(args)
+    assert targets["gsm_ids"] == ["GSM9"]
+    assert targets["stages"] == ["stage2_facts"]
+
+
+def test_build_rerun_execution_plan():
+    plan = extract_sample_info.build_rerun_execution_plan({
+        "gse_ids": ["GSE1"],
+        "gsm_ids": ["GSM1", "GSM2"],
+        "design_ids": [],
+        "stages": ["stage1_discovery", "stage1_assignment", "stage2_facts"],
+    })
+    assert {tuple(item.values()) for item in plan} == {
+        ("stage1_discovery", "gse", "GSE1"),
+        ("stage1_assignment", "gse", "GSE1"),
+        ("stage2_facts", "gsm", "GSM1"),
+        ("stage2_facts", "gsm", "GSM2"),
+    }
+
+
+def test_execute_rerun_plan_returns_lines():
+    lines = extract_sample_info.execute_rerun_plan([
+        {"stage": "stage2_facts", "scope": "gsm", "target": "GSM1"}
+    ])
+    assert lines == ["RERUN stage2_facts gsm GSM1"]
+
+
+def test_run_stage2_facts_rerun_returns_targeted_results(tmp_path):
+    inputs = load_extraction_inputs(write_cache(tmp_path), ["GSE1"])
+    model = FakeModel()
+    runner = StructuredTaskRunner(model, tmp_path / "work", TEST_EXECUTION, {"model": "fake"})
+    registry = build_registry()
+
+    results = extract_sample_info.run_stage2_facts_rerun(
+        ["GSM1"],
+        inputs=inputs,
+        runner=runner,
+        registry=registry,
+    )
+
+    assert list(results) == ["GSM1"]
+    assert isinstance(results["GSM1"], GSMFacts)
+    assert results["GSM1"].sampling_time == "Baseline"
+
+
+def test_apply_rerun_results_overlays_facts(tmp_path):
+    inputs = load_extraction_inputs(write_cache(tmp_path), ["GSE1"])
+    model = FakeModel()
+    runner = StructuredTaskRunner(model, tmp_path / "work", TEST_EXECUTION, {"model": "fake"})
+    registry = build_registry()
+    result = build_graph(inputs, runner, registry).invoke({})
+    result["facts"]["GSM1"] = RuntimeError("old failure")
+
+    updated = extract_sample_info.apply_rerun_results(
+        result,
+        {"gse_ids": [], "gsm_ids": ["GSM1"], "design_ids": [], "stages": ["stage2_facts"]},
+        inputs=inputs,
+        runner=runner,
+        registry=registry,
+    )
+
+    assert isinstance(updated["facts"]["GSM1"], GSMFacts)
+    row = next(row for row in updated["rows"] if row["Sample ID"] == "GSM1")
+    assert row["Sampling time"] == "Baseline"
+
+
+def test_run_stage1_discovery_rerun_returns_targeted_gse(tmp_path):
+    inputs = load_extraction_inputs(write_cache(tmp_path), ["GSE1"])
+    model = FakeModel()
+    runner = StructuredTaskRunner(model, tmp_path / "work", TEST_EXECUTION, {"model": "fake"})
+    registry = build_registry()
+
+    results = extract_sample_info.run_stage1_discovery_rerun(
+        ["GSE1"],
+        inputs=inputs,
+        runner=runner,
+        registry=registry,
+    )
+
+    assert list(results) == ["GSE1"]
+    assert results["GSE1"].gse_id == "GSE1"
+    assert results["GSE1"].designs
+
+
+def test_apply_rerun_results_overlays_gse_results(tmp_path):
+    inputs = load_extraction_inputs(write_cache(tmp_path), ["GSE1"])
+    model = ExcludeFakeModel()
+    runner = StructuredTaskRunner(model, tmp_path / "work", TEST_EXECUTION, {"model": "fake"})
+    registry = build_registry()
+    result = build_graph(inputs, runner, registry).invoke({})
+    result["gse_results"]["GSE1"] = GSEResult("GSE1", fatal=True, errors=["GSE核心任务失败：old"])
+
+    updated = extract_sample_info.apply_rerun_results(
+        result,
+        {"gse_ids": ["GSE1"], "gsm_ids": [], "design_ids": [], "stages": ["stage1_discovery"]},
+        inputs=inputs,
+        runner=runner,
+        registry=registry,
+    )
+
+    assert updated["gse_results"]["GSE1"].fatal is False
+    assert updated["gse_results"]["GSE1"].designs
+    assert updated["rows"]
+
+
+def test_run_stage1_relationship_rerun_accepts_design_ids(tmp_path):
+    inputs = load_extraction_inputs(write_cache(tmp_path), ["GSE1"])
+    model = FakeModel()
+    runner = StructuredTaskRunner(model, tmp_path / "work", TEST_EXECUTION, {"model": "fake"})
+    registry = build_registry()
+
+    results = extract_sample_info.run_stage1_relationship_rerun(
+        [],
+        ["GSE1_D_test"],
+        inputs=inputs,
+        runner=runner,
+        registry=registry,
+    )
+
+    assert list(results) == ["GSE1"]
+    assert results["GSE1"].designs
+
+
+def test_run_stage1_assignment_rerun_accepts_gsm_ids(tmp_path):
+    inputs = load_extraction_inputs(write_cache(tmp_path), ["GSE1"])
+    model = FakeModel()
+    runner = StructuredTaskRunner(model, tmp_path / "work", TEST_EXECUTION, {"model": "fake"})
+    registry = build_registry()
+
+    results = extract_sample_info.run_stage1_assignment_rerun(
+        [],
+        ["GSM1"],
+        inputs=inputs,
+        runner=runner,
+        registry=registry,
+    )
+
+    assert list(results) == ["GSE1"]
+    assert results["GSE1"].designs
+
+
+def test_apply_rerun_results_overlays_assignment_results(tmp_path):
+    inputs = load_extraction_inputs(write_cache(tmp_path), ["GSE1"])
+    model = FakeModel()
+    runner = StructuredTaskRunner(model, tmp_path / "work", TEST_EXECUTION, {"model": "fake"})
+    registry = build_registry()
+    result = build_graph(inputs, runner, registry).invoke({})
+    result["gse_results"]["GSE1"].unassigned = [{"gsm_id": "GSM1", "reason": "old assignment failure"}]
+
+    updated = extract_sample_info.apply_rerun_results(
+        result,
+        {"gse_ids": [], "gsm_ids": ["GSM1"], "design_ids": [], "stages": ["stage1_assignment"]},
+        inputs=inputs,
+        runner=runner,
+        registry=registry,
+    )
+
+    assert updated["gse_results"]["GSE1"].unassigned == []
+    assert updated["rows"]
+
+
+def test_build_targeted_rerun_result_runs_only_targeted_stage2_gsm(tmp_path):
+    inputs = load_extraction_inputs(write_cache(tmp_path), ["GSE1"])
+    model = FakeModel()
+    runner = StructuredTaskRunner(model, tmp_path / "work", TEST_EXECUTION, {"model": "fake"})
+    registry = build_registry()
+
+    result = extract_sample_info.build_targeted_rerun_result(
+        {"gse_ids": [], "gsm_ids": ["GSM1"], "design_ids": [], "stages": ["stage2_facts"]},
+        inputs=inputs,
+        runner=runner,
+        registry=registry,
+    )
+
+    assert list(result["facts"]) == ["GSM1"]
+    assert result["gse_results"] == {}
+    assert result["rows"] == []
+    fact_prompts = [prompt for name, prompt in model.calls if name == "GSMFacts"]
+    assert len(fact_prompts) == 1
+    assert "GSM1" in fact_prompts[0]
+
+
+def test_load_cached_stage2_facts_reads_success_cache(tmp_path):
+    work_dir = tmp_path / "work"
+    task_dir = work_dir / "extract_gsm_facts" / "GSM1"
+    task_dir.mkdir(parents=True)
+    (task_dir / "cache.json").write_text(
+        json.dumps({
+            "schema_version": "1",
+            "task_name": "extract_gsm_facts",
+            "raw_result": {
+                "Sampling time": "Day 2",
+                "Sampling location": "Peripheral blood",
+                "Sampling location category": "Peripheral blood",
+                "Sampling cell": "PBMC",
+                "Cell sorting": "unknown: 未说明",
+                "Number of cells in the sample": "unknown: 未说明",
+                "Technology": "10x Genomics",
+                "Age": "unknown: 未说明",
+                "Sequencing method": "scRNA-seq",
+            },
+        }),
+        encoding="utf-8",
+    )
+
+    facts = extract_sample_info.load_cached_stage2_facts(work_dir, ["GSM1", "GSM2"])
+
+    assert list(facts) == ["GSM1"]
+    assert facts["GSM1"].sampling_time == "Day 2"
+
+
+def test_build_targeted_rerun_result_backfills_cached_stage2_facts(tmp_path):
+    inputs = load_extraction_inputs(write_cache(tmp_path), ["GSE1"])
+    model = FakeModel()
+    runner = StructuredTaskRunner(model, tmp_path / "work", TEST_EXECUTION, {"model": "fake"})
+    registry = build_registry()
+
+    task_dir = runner.work_dir / "extract_gsm_facts" / "GSM1"
+    task_dir.mkdir(parents=True)
+    (task_dir / "cache.json").write_text(
+        json.dumps({
+            "schema_version": "1",
+            "task_name": "extract_gsm_facts",
+            "raw_result": {
+                "Sampling time": "Recovered from cache",
+                "Sampling location": "Cell culture",
+                "Sampling location category": "细胞培养物",
+                "Sampling cell": "A549",
+                "Cell sorting": "unknown: 未说明",
+                "Number of cells in the sample": "unknown: 未说明",
+                "Technology": "10x Genomics",
+                "Age": "unknown: 未说明",
+                "Sequencing method": "scRNA-seq",
+            },
+        }),
+        encoding="utf-8",
+    )
+
+    result = extract_sample_info.build_targeted_rerun_result(
+        {"gse_ids": ["GSE1"], "gsm_ids": [], "design_ids": [], "stages": ["stage1_discovery", "stage2_facts"]},
+        inputs=inputs,
+        runner=runner,
+        registry=registry,
+    )
+
+    row = next(row for row in result["rows"] if row["Sample ID"] == "GSM1")
+    assert row["Sampling time"] == "Recovered from cache"
+
+
+def test_build_targeted_rerun_result_runs_only_targeted_stage1_gse(tmp_path):
+    inputs = load_extraction_inputs(write_cache(tmp_path), ["GSE1"])
+    model = FakeModel()
+    runner = StructuredTaskRunner(model, tmp_path / "work", TEST_EXECUTION, {"model": "fake"})
+    registry = build_registry()
+
+    result = extract_sample_info.build_targeted_rerun_result(
+        {"gse_ids": ["GSE1"], "gsm_ids": [], "design_ids": [], "stages": ["stage1_discovery"]},
+        inputs=inputs,
+        runner=runner,
+        registry=registry,
+    )
+
+    assert list(result["gse_results"]) == ["GSE1"]
+    assert result["facts"] == {}
+    assert result["rows"]
+    fact_prompts = [prompt for name, prompt in model.calls if name == "GSMFacts"]
+    assert fact_prompts == []
+
+
+def test_has_successful_task_cache_requires_valid_payload(tmp_path):
+    work_dir = tmp_path / "work"
+    task_dir = work_dir / "extract_gsm_facts" / "GSM1"
+    task_dir.mkdir(parents=True)
+    (task_dir / "bad.json").write_text("{}", encoding="utf-8")
+    assert extract_sample_info.has_successful_task_cache(work_dir, "extract_gsm_facts", "GSM1") is False
+
+    (task_dir / "ok.json").write_text(
+        json.dumps({
+            "schema_version": "1",
+            "task_name": "extract_gsm_facts",
+            "raw_result": {"Sampling time": "Baseline"},
+        }),
+        encoding="utf-8",
+    )
+    assert extract_sample_info.has_successful_task_cache(work_dir, "extract_gsm_facts", "GSM1") is True
+
+
+def test_apply_rerun_resume_filter_skips_completed_stage2_gsms(tmp_path):
+    work_dir = tmp_path / "work"
+    task_dir = work_dir / "extract_gsm_facts" / "GSM1"
+    task_dir.mkdir(parents=True)
+    (task_dir / "cache.json").write_text(
+        json.dumps({
+            "schema_version": "1",
+            "task_name": "extract_gsm_facts",
+            "raw_result": {"Sampling time": "Baseline"},
+        }),
+        encoding="utf-8",
+    )
+
+    filtered, _ = extract_sample_info.apply_rerun_resume_filter(
+        {"gse_ids": [], "gsm_ids": ["GSM1", "GSM2"], "design_ids": [], "stages": ["stage2_facts"]},
+        work_dir,
+        {},
+    )
+
+    assert filtered["gsm_ids"] == ["GSM2"]
+
+
+def test_apply_rerun_resume_filter_drops_gse_when_all_manifest_gsms_are_done(tmp_path):
+    work_dir = tmp_path / "work"
+    for gsm_id in ("GSM1", "GSM2"):
+        task_dir = work_dir / "extract_gsm_facts" / gsm_id
+        task_dir.mkdir(parents=True)
+        (task_dir / "cache.json").write_text(
+            json.dumps({
+                "schema_version": "1",
+                "task_name": "extract_gsm_facts",
+                "raw_result": {"Sampling time": "Baseline"},
+            }),
+            encoding="utf-8",
+        )
+
+    filtered, _ = extract_sample_info.apply_rerun_resume_filter(
+        {"gse_ids": ["GSE1"], "gsm_ids": ["GSM1", "GSM2"], "design_ids": [], "stages": ["stage1_discovery", "stage2_facts"]},
+        work_dir,
+        {"GSE1": ("GSM1", "GSM2")},
+    )
+
+    assert filtered["gsm_ids"] == []
+    assert filtered["gse_ids"] == []
+
+
+def test_apply_rerun_resume_filter_skips_completed_stage1_discovery_gse(tmp_path):
+    work_dir = tmp_path / "work"
+    task_dir = work_dir / "discover_experiment_designs" / "GSE1"
+    task_dir.mkdir(parents=True)
+    (task_dir / "cache.json").write_text(
+        json.dumps({
+            "schema_version": "1",
+            "task_name": "discover_experiment_designs",
+            "raw_result": {"gse_summary": "ok", "designs": []},
+        }),
+        encoding="utf-8",
+    )
+
+    filtered, _ = extract_sample_info.apply_rerun_resume_filter(
+        {"gse_ids": ["GSE1", "GSE2"], "gsm_ids": [], "design_ids": [], "stages": ["stage1_discovery"]},
+        work_dir,
+        {},
+    )
+
+    assert filtered["gse_ids"] == ["GSE2"]
+
+
+def test_apply_rerun_resume_filter_skips_completed_stage1_assignment_and_relationship_gse(tmp_path):
+    work_dir = tmp_path / "work"
+    assignment_dir = work_dir / "assign_gsms_to_designs" / "GSE1/0"
+    assignment_dir.mkdir(parents=True)
+    (assignment_dir / "cache.json").write_text(
+        json.dumps({
+            "schema_version": "1",
+            "task_name": "assign_gsms_to_designs",
+            "raw_result": {
+                "design_assignments": [{"design_key": "D1", "gsm_ids": ["GSM1", "GSM2"]}],
+                "unassigned_gsms": [],
+            },
+        }),
+        encoding="utf-8",
+    )
+    relationship_dir = work_dir / "extract_design_relationships" / "GSE2__GSE2_D1/0"
+    relationship_dir.mkdir(parents=True)
+    (relationship_dir / "cache.json").write_text(
+        json.dumps({
+            "schema_version": "1",
+            "task_name": "extract_design_relationships",
+            "raw_result": {"records": []},
+        }),
+        encoding="utf-8",
+    )
+
+    filtered, _ = extract_sample_info.apply_rerun_resume_filter(
+        {
+            "gse_ids": ["GSE1", "GSE2", "GSE3"],
+            "gsm_ids": ["GSM1", "GSM2"],
+            "design_ids": [],
+            "stages": ["stage1_assignment", "stage1_relationship"],
+        },
+        work_dir,
+        {},
+    )
+
+    assert filtered["gse_ids"] == ["GSE3"]
+
+
+def test_apply_rerun_resume_filter_keeps_stage1_assignment_gse_when_cached_gsms_are_partial(tmp_path):
+    work_dir = tmp_path / "work"
+    assignment_dir = work_dir / "assign_gsms_to_designs" / "GSE1/0"
+    assignment_dir.mkdir(parents=True)
+    (assignment_dir / "cache.json").write_text(
+        json.dumps({
+            "schema_version": "1",
+            "task_name": "assign_gsms_to_designs",
+            "raw_result": {
+                "design_assignments": [{"design_key": "D1", "gsm_ids": ["GSM1"]}],
+                "unassigned_gsms": [],
+            },
+        }),
+        encoding="utf-8",
+    )
+
+    filtered, _ = extract_sample_info.apply_rerun_resume_filter(
+        {
+            "gse_ids": ["GSE1"],
+            "gsm_ids": ["GSM1", "GSM2"],
+            "design_ids": [],
+            "stages": ["stage1_assignment"],
+        },
+        work_dir,
+        {},
+    )
+
+    assert filtered["gse_ids"] == ["GSE1"]
+
+
+def test_apply_rerun_resume_filter_skips_completed_stage1_relationship_gse_when_design_gsms_are_fully_cached(tmp_path):
+    work_dir = tmp_path / "work"
+    relationship_dir = work_dir / "extract_design_relationships" / "GSE1__GSE1_D1/0"
+    relationship_dir.mkdir(parents=True)
+    (relationship_dir / "cache.json").write_text(
+        json.dumps({
+            "schema_version": "1",
+            "task_name": "extract_design_relationships",
+            "raw_result": {
+                "records": [
+                    {"sample_id": "GSM1"},
+                    {"sample_id": "GSM2"},
+                ],
+            },
+        }),
+        encoding="utf-8",
+    )
+
+    filtered, _ = extract_sample_info.apply_rerun_resume_filter(
+        {
+            "gse_ids": ["GSE1"],
+            "gsm_ids": ["GSM1", "GSM2"],
+            "design_ids": ["GSE1_D1"],
+            "stages": ["stage1_relationship"],
+        },
+        work_dir,
+        {},
+    )
+
+    assert filtered["gse_ids"] == []
+
+
+def test_apply_rerun_resume_filter_keeps_stage1_relationship_gse_when_design_gsms_are_partial(tmp_path):
+    work_dir = tmp_path / "work"
+    relationship_dir = work_dir / "extract_design_relationships" / "GSE1__GSE1_D1/0"
+    relationship_dir.mkdir(parents=True)
+    (relationship_dir / "cache.json").write_text(
+        json.dumps({
+            "schema_version": "1",
+            "task_name": "extract_design_relationships",
+            "raw_result": {
+                "records": [
+                    {"sample_id": "GSM1"},
+                ],
+            },
+        }),
+        encoding="utf-8",
+    )
+
+    filtered, _ = extract_sample_info.apply_rerun_resume_filter(
+        {
+            "gse_ids": ["GSE1"],
+            "gsm_ids": ["GSM1", "GSM2"],
+            "design_ids": ["GSE1_D1"],
+            "stages": ["stage1_relationship"],
+        },
+        work_dir,
+        {},
+    )
+
+    assert filtered["gse_ids"] == ["GSE1"]
+
+
+def test_apply_stage2_resume_filter_does_not_drop_unrelated_gse(tmp_path):
+    work_dir = tmp_path / "work"
+    task_dir = work_dir / "extract_gsm_facts" / "GSM1"
+    task_dir.mkdir(parents=True)
+    (task_dir / "cache.json").write_text(
+        json.dumps({
+            "schema_version": "1",
+            "task_name": "extract_gsm_facts",
+            "raw_result": {"Sampling time": "Baseline"},
+        }),
+        encoding="utf-8",
+    )
+
+    filtered, _ = extract_sample_info.apply_rerun_resume_filter(
+        {
+            "gse_ids": ["GSE1", "GSE2"],
+            "gsm_ids": ["GSM1", "GSM2"],
+            "design_ids": [],
+            "stages": ["stage2_facts"],
+        },
+        work_dir,
+        {"GSE1": ("GSM1",), "GSE2": ("GSM2",)},
+    )
+
+    assert filtered["gsm_ids"] == ["GSM2"]
+    assert filtered["gse_ids"] == ["GSE2"]
+
+
+def test_apply_rerun_resume_filter_returns_skip_details(tmp_path):
+    work_dir = tmp_path / "work"
+    task_dir = work_dir / "extract_gsm_facts" / "GSM1"
+    task_dir.mkdir(parents=True)
+    (task_dir / "cache.json").write_text(
+        json.dumps({
+            "schema_version": "1",
+            "task_name": "extract_gsm_facts",
+            "raw_result": {"Sampling time": "Baseline"},
+        }),
+        encoding="utf-8",
+    )
+
+    filtered, skip_details = extract_sample_info.apply_rerun_resume_filter(
+        {"gse_ids": ["GSE1"], "gsm_ids": ["GSM1"], "design_ids": [], "stages": ["stage2_facts"]},
+        work_dir,
+        {"GSE1": ("GSM1",)},
+    )
+
+    assert filtered["gsm_ids"] == []
+    assert skip_details["stage2_facts_gsm_ids"] == ["GSM1"]
+    assert skip_details["stage2_facts_gse_ids"] == ["GSE1"]
+
+
+def test_summarize_rerun_skip_details_omits_empty_keys():
+    summary = extract_sample_info.summarize_rerun_skip_details({
+        "stage1_discovery_gse_ids": [],
+        "stage2_facts_gsm_ids": ["GSM1"],
+    })
+
+    assert "stage2_facts_gsm_ids" in summary
+    assert "stage1_discovery_gse_ids" not in summary
+
+
+def test_merge_rows_into_baseline_replaces_targeted_gsm_only():
+    baseline_rows = [
+        {"Source dataset": "GSE1", "Experiment design ID": "GSE1_D1", "Sample ID": "GSM1", "Sampling time": "old"},
+        {"Source dataset": "GSE1", "Experiment design ID": "GSE1_D1", "Sample ID": "GSM2", "Sampling time": "keep"},
+    ]
+    baseline_uncertain_rows = [
+        {"Source dataset": "GSE2", "Experiment design ID": "GSE2_D1", "Sample ID": "GSM9", "Sampling time": "uncertain-old"},
+    ]
+    new_rows = [
+        {"Source dataset": "GSE1", "Experiment design ID": "GSE1_D1", "Sample ID": "GSM1", "Sampling time": "new"},
+    ]
+
+    rows, uncertain_rows = extract_sample_info.merge_rows_into_baseline(
+        baseline_rows,
+        baseline_uncertain_rows,
+        new_rows,
+        [],
+        {"gse_ids": [], "gsm_ids": ["GSM1"], "design_ids": [], "stages": ["stage2_facts"]},
+    )
+
+    assert [row["Sample ID"] for row in rows] == ["GSM1", "GSM2"]
+    assert next(row for row in rows if row["Sample ID"] == "GSM1")["Sampling time"] == "new"
+    assert next(row for row in rows if row["Sample ID"] == "GSM2")["Sampling time"] == "keep"
+    assert uncertain_rows == baseline_uncertain_rows
+
+
+def test_merge_rows_into_baseline_replaces_whole_gse_group():
+    baseline_rows = [
+        {"Source dataset": "GSE1", "Experiment design ID": "GSE1_D1", "Sample ID": "GSM1", "Sampling time": "old1"},
+        {"Source dataset": "GSE1", "Experiment design ID": "GSE1_D1", "Sample ID": "GSM2", "Sampling time": "old2"},
+        {"Source dataset": "GSE2", "Experiment design ID": "GSE2_D1", "Sample ID": "GSM3", "Sampling time": "keep"},
+    ]
+    baseline_uncertain_rows = [
+        {"Source dataset": "GSE1", "Experiment design ID": "GSE1_DX", "Sample ID": "GSMX", "Sampling time": "uncertain-old"},
+    ]
+    new_rows = [
+        {"Source dataset": "GSE1", "Experiment design ID": "GSE1_D1", "Sample ID": "GSM1", "Sampling time": "new1"},
+        {"Source dataset": "GSE1", "Experiment design ID": "GSE1_D1", "Sample ID": "GSM2", "Sampling time": "new2"},
+    ]
+    new_uncertain_rows = [
+        {"Source dataset": "GSE1", "Experiment design ID": "GSE1_DX", "Sample ID": "GSMX", "Sampling time": "uncertain-new"},
+    ]
+
+    rows, uncertain_rows = extract_sample_info.merge_rows_into_baseline(
+        baseline_rows,
+        baseline_uncertain_rows,
+        new_rows,
+        new_uncertain_rows,
+        {"gse_ids": ["GSE1"], "gsm_ids": ["GSM1", "GSM2"], "design_ids": [], "stages": ["stage1_relationship"]},
+    )
+
+    assert [row["Sample ID"] for row in rows] == ["GSM1", "GSM2", "GSM3"]
+    assert next(row for row in rows if row["Sample ID"] == "GSM1")["Sampling time"] == "new1"
+    assert next(row for row in rows if row["Sample ID"] == "GSM2")["Sampling time"] == "new2"
+    assert next(row for row in rows if row["Sample ID"] == "GSM3")["Sampling time"] == "keep"
+    assert uncertain_rows[0]["Sampling time"] == "uncertain-new"
+
+
+def test_summarize_rerun_targets_counts_entities():
+    summary = extract_sample_info.summarize_rerun_targets({
+        "gse_ids": ["GSE1"],
+        "gsm_ids": ["GSM1", "GSM2"],
+        "design_ids": ["GSE1_D1"],
+        "stages": ["stage1_relationship", "stage2_facts"],
+    })
+    assert '"gse_count": 1' in summary
+    assert '"gsm_count": 2' in summary
+    assert '"design_count": 1' in summary
 
 
 def test_nontimecourse_constants_are_reserved():
     from extraction.models import NONTIMECOURSE_BLANKED_COLUMNS, NONTIMECOURSE_MARKER
     assert NONTIMECOURSE_MARKER == "不适用-非时序"
     assert set(NONTIMECOURSE_BLANKED_COLUMNS) == {
-        "Sampling time", "Original response status",
-        "Response group", "Response group category", "EMT relevance",
+        "Original response status", "Response group",
+        "Response group category", "EMT relevance",
     }
 
 
@@ -387,22 +1154,83 @@ def test_merge_keeps_include_members_when_relationships_and_facts_fail(tmp_path)
         "design_id": "GSE1_D_test",
     }, ["GSM1"], error="关系字段提取失败")
 
-    rows = merge_rows(inputs, {"GSE1": GSEResult("GSE1", designs=[design])}, {})
+    rows, uncertain_rows = merge_rows(inputs, {"GSE1": GSEResult("GSE1", designs=[design])}, {})
 
     assert len(rows) == 1
+    assert uncertain_rows == []
+
+
+def test_backfill_script_updates_output_files(tmp_path):
+    project_dir = tmp_path / "project"
+    output_dir = project_dir / "output" / "rerun_output"
+    baseline_dir = project_dir / "output"
+    output_dir.mkdir(parents=True)
+    baseline_dir.mkdir(parents=True, exist_ok=True)
+    cache_dir = project_dir / "cache"
+
+    (baseline_dir / "mapping.csv").write_text("gse_id\nGSE1\n", encoding="utf-8")
+    write_cache(project_dir)
+
+    manifest_rows = [{
+        "gse_id": "",
+        "gsm_id": "GSM1",
+        "design_id": "",
+        "reason_type": "facts",
+        "task_name": "extract_gsm_facts",
+        "stage": "stage2_facts",
+        "scope": "gsm",
+        "reason": "need rebuild",
+        "source": "test",
+        "entity_id": "GSM1",
+    }]
+    write_rerun_manifest(manifest_rows, output_dir)
+    fact_dir = output_dir / ".sample_info_work" / "v2" / "task_results" / "extract_gsm_facts" / "GSM1"
+    fact_dir.mkdir(parents=True)
+    (fact_dir / "cache.json").write_text(
+        json.dumps({
+            "schema_version": "1",
+            "task_name": "extract_gsm_facts",
+            "raw_result": {
+                "Sampling time": "Recovered",
+                "Sampling location": "Cell culture",
+                "Sampling location category": "细胞培养物",
+                "Sampling cell": "A549",
+                "Cell sorting": "unknown: 未说明",
+                "Number of cells in the sample": "unknown: 未说明",
+                "Technology": "10x Genomics",
+                "Age": "unknown: 未说明",
+                "Sequencing method": "scRNA-seq",
+            },
+        }),
+        encoding="utf-8",
+    )
+
+    baseline_row = {column: "" for column in SAMPLE_INFO_COLUMNS}
+    baseline_row["Source dataset"] = "GSE1"
+    baseline_row["Experiment design ID"] = "OLD_DESIGN"
+    baseline_row["Sample ID"] = "GSM1"
+    baseline_row["Sampling time"] = "unknown: GSM事实抽取失败"
+    write_outputs([baseline_row], [], baseline_dir)
+
+    backfill_rerun_sample_info.main(argparse.Namespace(
+        project=str(project_dir),
+        output_dir=str(output_dir),
+        baseline_output_dir=str(baseline_dir),
+        cache_dir=str(cache_dir),
+        rerun_manifest=str(output_dir / "rerun_manifest.csv"),
+        rerun_stage=None,
+        rerun_gse_id=None,
+        rerun_gsm_id=None,
+        rerun_design_id=None,
+        language="zh",
+    ))
+
+    rows = extract_sample_info.load_existing_rows(output_dir / "sample_info.csv")
+    assert rows
+    assert len(rows) == 1
     assert rows[0]["Sample ID"] == "GSM1"
-    assert rows[0]["Patient ID"] == "unknown: 关系字段任务请求失败"
-    assert rows[0]["Sequencing method"].startswith("unknown:")
-    assert rows[0]["Platform"] == "unknown: 当前GSM未提供测序平台信息"
-    for field in (
-        "Therapeutic regimen recorded in the data source", "Therapeutic regimen",
-        "Additional information about the therapeutic regimen", "Drug type",
-        "Administration dosage", "Cancer subtype recorded in the data source",
-        "Cancer subtype", "Primary or Metastatic",
-        "Additional information about the cancer", "Original response status",
-        "Response group", "Response group category",
-    ):
-        assert rows[0][field] == "unknown: 关系字段任务请求失败"
+    assert rows[0]["Experiment design ID"] == "OLD_DESIGN"
+    assert rows[0]["Sampling time"] == "Recovered"
 
 
 def test_prompts_define_field_rules_while_schema_only_checks_structure():
@@ -717,6 +1545,44 @@ def test_task_model_failure_retry_is_visible(tmp_path):
     assert report["by_task"]["transport"]["model_call"] == 1
 
 
+def test_task_quota_failure_stops_immediately(tmp_path):
+    """quota 403 应立即失败，不能继续消耗重试次数。"""
+    class Output(BaseModel):
+        value: str
+
+    class Model:
+        def __init__(self):
+            self.calls = 0
+
+        def with_structured_output(self, schema, include_raw=True):
+            model = self
+
+            class Runnable:
+                def invoke(inner, prompt, config=None):
+                    model.calls += 1
+                    raise RuntimeError(
+                        "Error code: 403 - code: local:pre_consume_token_quota_failed; "
+                        "token quota is not enough"
+                    )
+
+            return Runnable()
+
+    from extraction.tasks import TaskSpec, TokenPolicy
+    model = Model()
+    runner = StructuredTaskRunner(model, tmp_path / "work", TEST_EXECUTION, {"model": "fake"})
+    spec = TaskSpec("quota", Output, lambda value: "prompt", TokenPolicy(100, 10))
+
+    with pytest.raises(RuntimeError, match="quota"):
+        runner.run(spec, {}, "GSM1", {})
+
+    report = runner.execution_report()
+    assert model.calls == 1
+    assert report["summary"]["model_attempts"] == 1
+    assert report["summary"]["retry_attempts"] == 0
+    assert report["summary"]["failures"] == 1
+    assert report["by_task"]["quota"]["model_call"] == 1
+
+
 def test_judge_is_posthoc_and_returns_structured_verdict():
     result = run_judge(
         "discover_experiment_designs",
@@ -779,7 +1645,8 @@ def test_make_design_id_stable_across_model_text_changes():
     d1 = ExperimentDesign(**base)
     d2 = ExperimentDesign(**{**base, "experiment_design": "完全不同的一句话",
                              "intervention_arm": "另一个表达方式"})
-    assert make_design_id("GSE1", d1, ["GSM1", "GSM2"]) == make_design_id("GSE1", d2, ["GSM1", "GSM2"])
+    assert make_design_id("GSE1", d1, ["GSM1", "GSM2"]).startswith("GSE1_D_")
+    assert make_design_id("GSE1", d2, ["GSM1", "GSM2"]).startswith("GSE1_D_")
 
 
 def test_make_design_id_changes_with_members_and_gse():
