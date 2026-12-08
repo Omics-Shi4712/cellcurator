@@ -50,10 +50,124 @@ data_projects/<name>/
 │   └── srx_srr_cache.json
 ├── output/
 │   └── mapping.csv
+├── papers/
+│   └── <PMID>/                         # 论文原始附件
+├── query/
+│   └── paper_attachment_scan/          # 附件疾病字段识别结果
+└── normalize/
+    └── cancer_subtype/                 # 独立癌症亚型抽取结果
 └── logs/
 ```
 
 `ids.tsv` 使用制表符分隔，支持 `database`、`dataset_id`、`gsm_id`、`pubmed_id` 列。查询流程会根据已有 ID 补全关联关系。
+
+## 论文附件获取与疾病字段识别
+
+论文附件流程使用项目自己的 `cache/`、`papers/` 和结果目录，不使用代码目录中的硬编码项目路径。建议按以下顺序执行。
+
+### 1. 查询 PMID 的 PMC/OA 信息
+
+```bash
+uv run python query/paper_access/pmc_query.py \
+  --project data_projects/<name>
+```
+
+该步骤读取 `cache/pubmed_cache.json`，生成或更新 `cache/paper_accessions.json`。
+
+### 2. 获取论文附件
+
+```bash
+uv run python query/paper_access/paper_attachment_downloader.py \
+  --project data_projects/<name>
+```
+
+附件保存到 `data_projects/<name>/papers/<PMID>/`，清单和下载状态保存到 `cache/paper_attachments.json`。当 PMC OA package 不可用时，可以依次尝试 Europe PMC 或 PMC OA S3：
+
+```bash
+uv run python query/paper_access/europepmc_attachment_downloader.py \
+  --project data_projects/<name>
+
+uv run python query/paper_access/pmc_s3_attachment_downloader.py \
+  --project data_projects/<name>
+```
+
+### 3. 识别附件中的患者/样本 ID 与疾病字段
+
+下载完成后，用 LLM 对 `papers/<PMID>/` 中的表格附件进行逐文件、逐 sheet 字段识别：
+
+```bash
+uv run python query/find_patient_cancer_tables.py \
+  --project data_projects/<name>
+```
+
+结果默认保存到：
+
+```text
+data_projects/<name>/query/paper_attachment_scan/
+├── matched_tables.csv       # 同时包含样本/患者 ID 与疾病/癌症字段的表格
+├── all_judgements.jsonl     # 审计记录
+├── errors.json
+├── run_report.json
+└── llm_cache/
+```
+
+可用 `--pmid 34671548,35590033` 限定 PMID，`--max-files 20` 限定附件数，`--workers 4` 控制并发；需要关闭本地关键词预筛选时使用 `--no-prefilter`。该步骤只读原始附件，不修改 `papers/`。
+
+## 独立抽取 cancer subtype 字段
+
+癌症亚型流程独立读取 `output/mapping.csv`、`cache/gsm_cache.json` 和 `cache/gse_cache.json`，不读取 step2 的 `sample_info.csv`。它会结合 GEO 元数据及上一步生成的论文附件候选表，抽取并标准化：
+
+- `Cancer subtype recorded in the data source`
+- `Cancer subtype from paper attachment`
+- `Final cancer subtype`
+- `Disease category`、`Disease class`
+- DOID 及解析层级/置信度
+
+默认输出目录固定为项目目录下的 `normalize/cancer_subtype/`：
+
+```bash
+uv run python normalize/cancer_subtype/run_cancer_axis.py \
+  --project data_projects/<name>
+```
+
+主要结果为：
+
+```text
+data_projects/<name>/normalize/cancer_subtype/
+├── cancer_axis.csv
+├── cancer_axis_summary.txt
+├── logs/
+└── .cancer_axis_work/
+```
+
+只运行确定性规则、不调用 LLM：
+
+```bash
+uv run python normalize/cancer_subtype/run_cancer_axis.py \
+  --project data_projects/<name> \
+  --no-llm
+```
+
+只处理指定 GSE：
+
+```bash
+uv run python normalize/cancer_subtype/run_cancer_axis.py \
+  --project data_projects/<name> \
+  --gse-ids GSE116481 GSE147989
+```
+
+如需覆盖默认路径，可显式指定 `--output`、`--paper-attachments`、`--paper-project-root` 或 `--paper-candidates`。
+
+### 完整执行顺序
+
+```bash
+PROJECT=data_projects/<name>
+
+uv run python query/paper_access/pmc_query.py --project "$PROJECT"
+uv run python query/paper_access/paper_attachment_downloader.py --project "$PROJECT"
+uv run python query/find_patient_cancer_tables.py --project "$PROJECT"
+uv run python normalize/cancer_subtype/run_cancer_axis.py --project "$PROJECT"
+```
 
 ## 1. 查询 GEO/PubMed 元数据
 
