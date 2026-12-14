@@ -55,7 +55,8 @@ data_projects/<name>/
 ├── query/
 │   └── paper_attachment_scan/          # 附件疾病字段识别结果
 └── normalize/
-    └── cancer_subtype/                 # 独立癌症亚型抽取结果
+    ├── cancer_subtype/                 # 独立癌症亚型抽取结果
+    └── sampling_location/              # 独立采样位置抽取结果
 └── logs/
 ```
 
@@ -157,6 +158,92 @@ uv run python normalize/cancer_subtype/run_cancer_axis.py \
 ```
 
 如需覆盖默认路径，可显式指定 `--output`、`--paper-attachments`、`--paper-project-root` 或 `--paper-candidates`。
+
+## 独立抽取 sampling location 字段
+
+Sampling location 流程独立读取项目中的：
+
+- `output/mapping.csv`
+- `cache/gsm_cache.json`
+- `cache/gse_cache.json`
+
+该流程不读取 `sample_info.csv`，不会覆盖原始样本信息抽取结果。它独立抽取并分别输出：
+
+- `Sampling location`：当前样本最具体、被证据支持的解剖来源部位；
+- `Sampling location category`：当前送测材料的粗粒度类别，例如 `Blood`、`Bone marrow`、`Tumor`、`Ascites/Pleural fluid`；
+- location/category 各自的状态、证据 ID、候选值、unknown 原因、冲突原因和置信度。
+
+### 运行全量 sampling location 抽取
+
+```bash
+uv run python normalize/sampling_location/run_sampling_location.py \
+  --project data_projects/<name>
+```
+
+默认输出到：
+
+```text
+data_projects/<name>/normalize/sampling_location/
+├── sampling_location_axis.csv
+├── sampling_location_axis_summary.txt
+├── run_metadata.json
+└── .sampling_location_work/       # 结构化 LLM 任务缓存
+```
+
+### 配置和并行执行
+
+Sampling location 与 cancer subtype 使用同一套项目配置，统一读取：
+
+```text
+/gpfs/hybrid/zzh/work/GEO/v5/cellcurator/.env
+```
+
+包括：
+
+- `LLM_BASE_URL`
+- `LLM_API_KEY`
+- `LLM_MODEL`
+- `LLM_MAX_OUTPUT_TOKENS`
+- `LLM_REQUEST_TIMEOUT`
+- `LLM_MAX_CONCURRENCY`
+- `LLM_MAX_ATTEMPTS`
+- `LLM_RETRY_DELAY_SECONDS`
+
+确定性规则先处理所有样本，只有 location 或 category 未解决的样本才调用 LLM。未解决样本使用线程池并行处理，并发数由 `.env` 中的 `LLM_MAX_CONCURRENCY` 控制。最终 CSV 按 `mapping.csv` 的原始顺序写出；单个样本失败不会中断全量任务。
+
+配置文件不存在或配置加载失败时，脚本会直接报错。只有显式使用 `--no-llm` 时才运行确定性规则，不会静默切换到另一套配置。
+
+### 只运行确定性规则
+
+```bash
+uv run python normalize/sampling_location/run_sampling_location.py \
+  --project data_projects/<name> \
+  --no-llm
+```
+
+### 只处理指定 GSE
+
+```bash
+uv run python normalize/sampling_location/run_sampling_location.py \
+  --project data_projects/<name> \
+  --gse-ids GSE116481 GSE147989
+```
+
+也可以使用 `--output <dir>` 覆盖默认输出目录。
+
+### 审核和设计文档
+
+独立抽取的设计、字段定义、第一版审核反馈和后续迭代方案见：
+
+```text
+normalize/sampling_location/docs/README.md
+```
+
+运行参数和输出契约见：
+
+```text
+normalize/sampling_location/RUN.md
+```
 
 ### 完整执行顺序
 
