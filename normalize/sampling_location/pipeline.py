@@ -41,6 +41,8 @@ def _unknown_record(sample: SampleInput, det: DeterministicResult) -> LocationRe
         conflict_reason=det.conflict,
         resolution_tier="deterministic" if det.location_status == "resolved" and det.category_status == "resolved" else "unresolved",
         confidence=det.confidence,
+        tumor_material_status=det.tumor_material_status,
+        execution_status="success",
     )
 
 
@@ -84,7 +86,25 @@ def _llm_record(runner, spec, sample: SampleInput) -> LocationRecord:
         source_metadata={"gsm": sample.gsm, "gse": sample.gse},
         validator=lambda batch: _validate_batch(batch, sample.sample_id),
     )
-    return result.records[0]
+    record = result.records[0]
+    record.execution_status = "success"
+    record.execution_error_type = ""
+    record.attempt_count = sum(
+        1 for attempt in getattr(runner, "attempts", [])
+        if attempt.get("task_name") == spec.name and attempt.get("entity_id") == sample.sample_id
+    )
+    return record
+
+
+def _error_type(exc: Exception) -> tuple[str, bool]:
+    text = str(exc).lower()
+    if "quota" in text or "403" in text or "401" in text or "429" in text:
+        return "quota_or_auth", False
+    if "timeout" in text or "timed out" in text:
+        return "timeout", True
+    if "validation" in text or "json" in text or "schema" in text:
+        return "schema_validation", True
+    return "model_call", True
 
 
 def _validate_batch(batch: LocationBatch, expected: str) -> None:
@@ -135,8 +155,16 @@ def extract(samples: list[SampleInput], runner=None, spec=None) -> list[tuple[Sa
                 resolved = future.result()
             except Exception as exc:  # preserve complete output on an individual failure
                 logger.warning("LLM failed for %s: %s", sample.sample_id, exc)
+                error_type, retryable = _error_type(exc)
                 fallback.resolution_tier = "unresolved"
-                fallback.unknown_reason = f"LLM extraction failed: {type(exc).__name__}: {exc}"
+                fallback.execution_status = "failed"
+                fallback.execution_error_type = error_type
+                fallback.attempt_count = sum(
+                    1 for attempt in getattr(runner, "attempts", [])
+                    if attempt.get("task_name") == spec.name and attempt.get("entity_id") == sample.sample_id
+                )
+                fallback.retryable = retryable
+                fallback.unknown_reason = f"sampling_location_extraction_failed: {type(exc).__name__}: {exc}"
                 resolved = fallback
             output[index] = (sample, resolved)
 
@@ -164,6 +192,11 @@ def write_output(rows: list[tuple[SampleInput, LocationRecord]], path: Path) -> 
                 "candidate_locations": "; ".join(record.candidate_locations),
                 "candidate_categories": "; ".join(record.candidate_categories),
                 "unknown_reason": record.unknown_reason, "conflict_reason": record.conflict_reason,
+                "tumor_material_status": record.tumor_material_status,
+                "execution_status": record.execution_status,
+                "execution_error_type": record.execution_error_type,
+                "attempt_count": record.attempt_count,
+                "retryable": record.retryable if record.retryable is not None else "",
             })
 
 
@@ -172,10 +205,37 @@ def write_summary(rows: list[tuple[SampleInput, LocationRecord]], path: Path) ->
     locations = Counter(r.sampling_location for _, r in rows)
     categories = Counter(r.sampling_location_category for _, r in rows)
     statuses = Counter((r.location_status, r.category_status) for _, r in rows)
+    execution = Counter(r.execution_status for _, r in rows)
     lines = [f"Total rows: {len(rows)}", "", "Location:"]
     lines.extend(f"  {key}: {value}" for key, value in locations.most_common())
     lines.append("\nCategory:")
     lines.extend(f"  {key}: {value}" for key, value in categories.most_common())
     lines.append("\nStatus pairs:")
     lines.extend(f"  {key[0]} / {key[1]}: {value}" for key, value in statuses.most_common())
+    lines.append("\nExecution status:")
+    lines.extend(f"  {key}: {value}" for key, value in execution.most_common())
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def write_failures(rows: list[tuple[SampleInput, LocationRecord]], path: Path) -> None:
+    """Write execution failures separately from biological unknown results."""
+    failures = [(sample, record) for sample, record in rows if record.execution_status == "failed"]
+    if not failures:
+        if path.exists():
+            path.unlink()
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fields = ["Source dataset", "Sample ID", "Original GSE ID", "Dataset ID",
+              "execution_error_type", "attempt_count", "retryable", "unknown_reason"]
+    with path.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fields)
+        writer.writeheader()
+        for sample, record in failures:
+            writer.writerow({
+                "Source dataset": sample.source_dataset, "Sample ID": sample.sample_id,
+                "Original GSE ID": sample.original_gse, "Dataset ID": sample.dataset_id,
+                "execution_error_type": record.execution_error_type,
+                "attempt_count": record.attempt_count,
+                "retryable": record.retryable if record.retryable is not None else "",
+                "unknown_reason": record.unknown_reason,
+            })

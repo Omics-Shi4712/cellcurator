@@ -391,6 +391,28 @@ GSM5743309 的审核指出：样本明确来自腹水，且是肿瘤样本。`As
 
 完成 P0 后，应重新对 v1 审核涉及的 66 条记录回放，并报告：location、category、执行状态三者分别的结果；不能只比较一个合并后的 category accuracy。
 
+### 7.10 v2 已落地的代码改进
+
+针对上述审核反馈，当前 `normalize/sampling_location` 已完成以下实现：
+
+- `evidence.py` 已将 `extract_protocol`、`growth_protocol`、兼容字段 `growth_protocol_ch1` 和 `supplementary_files` 纳入 GSM 证据；
+- location 优先使用当前 GSM 的 title、source_name、characteristics、description，避免共享 protocol 中的其他样本分支覆盖当前样本位置；
+- 对下划线/连字符进行了匹配规范化，例如 `lymph_node` 可识别为 `lymph node`；
+- 肿瘤活检、fresh tumour、tumor tissue 等 protocol 证据可支持 `Tumor` category；
+- bone marrow / marrow / BM 及 bone marrow aspirate 可支持 `Bone marrow` category；
+- 血液、骨髓和肿瘤证据冲突时保留候选类别并标记 `category_status=conflicting`；
+- 增加 `tumor_material_status`，为腹水肿瘤等多维材料提供额外属性，不覆盖主 category；
+- 增加 `execution_status`、`execution_error_type`、`attempt_count`、`retryable`，将 API/配额/超时/schema 失败与 biological unknown 分开；
+- 增加 `sampling_location_failures.csv`，仅保存执行失败样本，支持后续恢复服务后定向重跑；
+- summary 中增加 execution status 统计。
+
+当前仍未自动解决的事项：
+
+- GEO 预测与 GT 不一致的 7 条记录仍需核对 Dataset ID/GSM 映射；
+- GSM5743309 等同时具有液体来源和肿瘤属性的记录仍需要人工确定单标签兼容口径；
+- 论文附件、GSE 样本表的样本级匹配尚未接入独立流程；
+- 完成 v2 后仍需重新回放审核表中的 66 条记录，分别评估 location、category 和 execution status。
+
 ## 8. 参考文件
 
 - 当前 unknown 案例和规则：[`unknown原因与GEO案例核查.md`](./unknown原因与GEO案例核查.md)

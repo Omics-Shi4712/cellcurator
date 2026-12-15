@@ -31,6 +31,11 @@ class LocationRecord(JsonModel):
     conflict_reason: str = ""
     resolution_tier: str = "llm"
     confidence: str = "none"
+    tumor_material_status: str = "unknown"
+    execution_status: str = "success"
+    execution_error_type: str = ""
+    attempt_count: int = 0
+    retryable: bool | None = None
 
 
 class LocationBatch(JsonModel):
@@ -43,5 +48,6 @@ OUTPUT_COLUMNS = [
     "category_status", "location_evidence", "category_evidence",
     "evidence_source", "resolution_tier", "confidence",
     "candidate_locations", "candidate_categories", "unknown_reason",
-    "conflict_reason",
+    "conflict_reason", "tumor_material_status", "execution_status",
+    "execution_error_type", "attempt_count", "retryable",
 ]

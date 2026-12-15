@@ -27,6 +27,7 @@ uv run python normalize/sampling_location/run_sampling_location.py \
 data_projects/<name>/normalize/sampling_location/
 ├── sampling_location_axis.csv
 ├── sampling_location_axis_summary.txt
+├── sampling_location_failures.csv # 仅执行失败样本；无失败时不生成
 ├── run_metadata.json
 └── .sampling_location_work/       # 有 LLM 调用时生成的任务缓存
 ```
@@ -60,8 +61,10 @@ uv run python normalize/sampling_location/run_sampling_location.py \
 - `candidate_locations` / `candidate_categories`
 - `resolution_tier`、`confidence`
 - `unknown_reason`、`conflict_reason`
+- `tumor_material_status`
+- `execution_status`、`execution_error_type`、`attempt_count`、`retryable`
 
-确定性层无法判断时会写入带原因的 `unknown:`，不会留下空字段。LLM 层只处理确定性层未解决的样本；LLM 不可用、调用失败或返回非法 category 时，该样本仍会保留在输出中并标记为 `unresolved`。
+确定性层无法判断时会写入带原因的 `unknown:`，不会留下空字段。LLM 层只处理确定性层未解决的样本。调用失败时使用 `sampling_location_extraction_failed:`，并通过 `execution_status=failed` 与 `execution_error_type` 区分服务失败和生物学证据不足；不会把 API 失败伪装成 biological unknown。
 
 ## LLM 配置
 

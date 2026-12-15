@@ -19,7 +19,7 @@ sys.path.insert(0, str(_HERE))
 sys.path.insert(0, str(_ROOT))
 
 from models import LocationBatch  # noqa: E402
-from pipeline import build_samples, extract, write_output, write_summary  # noqa: E402
+from pipeline import build_samples, extract, write_failures, write_output, write_summary  # noqa: E402
 from prompts import sampling_location_prompt  # noqa: E402
 
 logging.basicConfig(format="%(asctime)s %(levelname)-8s %(message)s", datefmt="%H:%M:%S", level=logging.INFO)
@@ -88,6 +88,7 @@ def main() -> None:
     output_dir.mkdir(parents=True, exist_ok=True)
     write_output(rows, output_dir / "sampling_location_axis.csv")
     write_summary(rows, output_dir / "sampling_location_axis_summary.txt")
+    write_failures(rows, output_dir / "sampling_location_failures.csv")
     log_path = output_dir / "run_metadata.json"
     log_path.write_text(json.dumps({
         "created_at": datetime.now().isoformat(), "project": str(project),
