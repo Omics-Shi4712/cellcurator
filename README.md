@@ -64,7 +64,125 @@ data_projects/<name>/
 
 ## 论文附件获取与疾病字段识别
 
-论文附件流程使用项目自己的 `cache/`、`papers/` 和结果目录，不使用代码目录中的硬编码项目路径。建议按以下顺序执行。
+论文附件流程使用目标项目自己的 `cache/`、`papers/` 和结果目录，不使用代码目录中的硬编码项目路径。统一入口使用项目内的 `uv run`，依次尝试以下来源：
+
+```text
+PMCID/OA 信息查询
+→ PMC OA package
+→ Europe PMC
+→ PMC OA S3
+→ PMC 网页浏览器回退
+```
+
+### 一条命令完成论文附件获取
+
+推荐使用统一脚本。服务器环境建议先设置 Chromium 路径和无头模式：
+
+```bash
+cd /gpfs/hybrid/zzh/work/GEO/v5/cellcurator
+
+export PMC_BROWSER_PATH=/gpfs/hybrid/zzh/tools/playwright-browsers/chromium-1259/chrome-linux64/chrome
+export PMC_BROWSER_HEADLESS=1
+
+bash query/paper_access/download_paper_attachments.sh \
+  --project data_projects/<name>
+```
+
+不设置 `--max-records` 时，fallback 阶段处理项目中的全部符合条件的文献。建议首次先处理一篇进行验证：
+
+```bash
+bash query/paper_access/download_paper_attachments.sh \
+  --project data_projects/<name> \
+  --max-records 1
+```
+
+`--max-records N` 用于限制 Europe PMC、PMC OA S3 和 PMC 浏览器回退阶段最多处理 `N` 篇 PMCID 记录，适合小规模测试。省略该参数即可处理全部 fallback 记录。
+
+下载附件后同时运行确定性附件解析：
+
+```bash
+bash query/paper_access/download_paper_attachments.sh \
+  --project data_projects/<name> \
+  --parse
+```
+
+统一脚本支持以下选项：
+
+```text
+--project DIR
+--max-records N
+--include-images
+--include-xml-graphics
+--parse
+--skip-europepmc
+--skip-s3
+--skip-browser
+```
+
+例如，只运行 PMC 浏览器回退，跳过 Europe PMC 和 PMC OA S3：
+
+```bash
+bash query/paper_access/download_paper_attachments.sh \
+  --project data_projects/<name> \
+  --skip-europepmc \
+  --skip-s3
+```
+
+浏览器相关配置也可以通过环境变量设置：
+
+```text
+PMC_BROWSER_PATH           Chrome/Chromium 可执行文件路径
+PMC_BROWSER_HEADLESS=1     无头模式
+PMC_BROWSER_PROXY          可选 HTTP 代理
+PMC_BROWSER_RETRIES        浏览器下载重试次数
+PMC_BROWSER_DOWNLOAD_MODE  下载模式，默认 range
+```
+
+完整参数说明：
+
+```bash
+bash query/paper_access/download_paper_attachments.sh --help
+```
+
+### 附件目录和统一清单
+
+统一附件清单写入：
+
+```text
+data_projects/<name>/cache/paper_attachments.json
+```
+
+附件通常保存在：
+
+```text
+data_projects/<name>/papers/<PMID>/
+├── oa_package.tar.gz                         # PMC OA package 原始压缩包（如果可用）
+├── package/                                  # OA package 解压目录
+├── europepmc/                                # Europe PMC fallback 文件
+├── pmc_s3/                                   # PMC OA S3 fallback 文件
+├── pmc_browser_raw/                          # 浏览器下载器原始输出
+└── pmc_browser/                              # 浏览器附件及解压后的文件
+```
+
+PMC 浏览器下载的 ZIP 文件会保留，并自动解压到同名目录。例如：
+
+```text
+papers/36523593/pmc_browser/DataSheet_1.zip
+papers/36523593/pmc_browser/DataSheet_1/DataSheet_1.xlsx
+```
+
+解压出的 `.xlsx` 文件会加入 `paper_attachments.json` 的 `files` 列表，可以被后续附件解析流程直接读取。ZIP 原文件不会删除。
+
+如果 ZIP 是旧版本代码已经下载的，重新运行浏览器回退阶段也会扫描已有的 `pmc_browser/*.zip` 并补充解压，不需要重新下载：
+
+```bash
+bash query/paper_access/download_paper_attachments.sh \
+  --project data_projects/<name> \
+  --skip-europepmc \
+  --skip-s3
+```
+
+已有附件不会被覆盖，流程支持断点续跑。ZIP 解压包含路径安全检查，会拒绝 `../` 和绝对路径等不安全的压缩包成员。
 
 ### 1. 查询 PMID 的 PMC/OA 信息
 

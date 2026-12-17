@@ -71,6 +71,49 @@ PMC OA package
 
 ## 4. 使用方式
 
+### 4.0 一条命令完成附件获取
+
+推荐使用统一脚本，按以下顺序执行所有论文附件来源：
+
+```text
+PMC OA package → Europe PMC → PMC OA S3 → PMC 网页浏览器
+```
+
+```bash
+cd /gpfs/hybrid/zzh/work/GEO/v5/cellcurator
+export PMC_BROWSER_PATH=/gpfs/hybrid/zzh/tools/playwright-browsers/chromium-1259/chrome-linux64/chrome
+export PMC_BROWSER_HEADLESS=1
+
+bash query/paper_access/download_paper_attachments.sh \
+  --project data_projects/<name>
+```
+
+先处理一篇论文测试：
+
+```bash
+bash query/paper_access/download_paper_attachments.sh \
+  --project data_projects/<name> \
+  --max-records 1
+```
+
+可选参数：
+
+```text
+--include-images
+--include-xml-graphics
+--parse
+--skip-europepmc
+--skip-s3
+--skip-browser
+```
+
+`--parse` 会在附件获取完成后运行 `paper_attachment_parser.py`；默认不运行，
+这样可以只获取原始附件。详细帮助：
+
+```bash
+bash query/paper_access/download_paper_attachments.sh --help
+```
+
 ### 4.1 发现 PMCID、DOI 和 OA package
 
 ```bash
@@ -130,9 +173,41 @@ uv run python query/paper_access/pmc_s3_attachment_downloader.py \
 
 如果 S3 metadata 的 `media_urls` 没有下载到文件，脚本会自动使用 metadata 中的 `xml_url` 作为 fallback：保存 XML，解析 `supplementary-material`、`media` 和 `inline-supplementary-material` 的 `xlink:href`，再下载这些附件。此时状态为 `pmc_s3_xml_ok`；XML 成功但没有附件时为 `pmc_s3_xml_no_attachments`，XML 请求或解析失败时为 `pmc_s3_xml_failed`。默认不下载 XML 中的 `graphic` 正文图片，如需下载可追加 `--include-xml-graphics`。
 
+### 4.6 PMC 网页浏览器回退
+
+当 `paper_attachments.json` 中某篇记录的 `files` 为空、但
+`paper_accessions.json` 中存在 PMCID 时，可以使用 PMC 文章页回退下载精确标题为
+`Supplementary Material` / `Supplementary Materials` 下的全部附件：
+
+```bash
+export PMC_BROWSER_PATH=/gpfs/hybrid/zzh/tools/playwright-browsers/chromium-1259/chrome-linux64/chrome
+export PMC_BROWSER_HEADLESS=1
+
+uv run python query/paper_access/pmc_browser_attachment_downloader.py \
+  --project /gpfs/hybrid/zzh/work/GEO/v5/cellcurator/data_projects/<name> \
+  --max-records 1
+```
+
+适配后的记录仍写回 `cache/paper_attachments.json`，附件保存到
+`papers/<PMID>/pmc_browser/`；原始浏览器清单和 Range 证据保存在
+`papers/<PMID>/pmc_browser_raw/`。已有成功附件不会被覆盖。可配置：
+
+```text
+PMC_BROWSER_PATH
+PMC_BROWSER_HEADLESS=1
+PMC_BROWSER_DOWNLOAD_MODE=range
+PMC_BROWSER_RETRIES=3
+PMC_BROWSER_VERIFICATION_TIMEOUT=300
+PMC_BROWSER_DOWNLOAD_TIMEOUT=21600
+PMC_BROWSER_PROXY（可选）
+```
+
+浏览器回退只处理有 PMCID 且当前 `files` 为空的记录；浏览器启动失败、验证超时
+和服务器拒绝会记录为 `pmc_browser_failed`，不会伪装成没有附件。
+
 第一版解析 `.csv`、`.tsv`、`.txt`、`.xlsx` 和 `.xls`。Excel 解析需要环境中存在 `openpyxl`（xlsx）或相应的 `xlrd`（xls）；缺少解析器时会记录 `parse_failed`，不会删除原始文件。
 
-### 4.6 识别附件中的疾病字段
+### 4.7 识别附件中的疾病字段
 
 附件获取完成后，使用 LLM 检查每个表格 sheet 的候选表头和样例值，识别同时包含样本/患者 ID 与癌症/疾病类型字段的表格：
 
@@ -143,7 +218,7 @@ uv run python query/find_patient_cancer_tables.py \
 
 结果写入 `<project>/query/paper_attachment_scan/`。`matched_tables.csv` 是供下游定位附件字段的结果，`all_judgements.jsonl`、`errors.json` 和 `run_report.json` 用于审计；原始 `papers/` 附件不会被修改。可用 `--pmid`、`--max-files` 和 `--workers` 缩小范围或控制并发。
 
-### 4.7 单独抽取并标准化 cancer subtype
+### 4.8 单独抽取并标准化 cancer subtype
 
 该步骤读取项目的 `output/mapping.csv` 和 GEO cache，并使用上一步的 `matched_tables.csv` 作为论文附件候选定位信息：
 

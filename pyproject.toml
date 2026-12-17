@@ -20,6 +20,8 @@ dependencies = [
   "obonet>=1.0,<2",
   "pandas>=2.2,<3",
   "pydantic>=2.10,<3",
+  "DrissionPage==4.1.1.4",
+  "pypdf>=6,<7",
   "requests>=2.31,<3",
   "scanpy>=1.10,<2",
   "scikit-image>=0.23,<1",
@@ -31,7 +33,7 @@ dependencies = [
 test = ["pytest>=8.3,<10", "pytest-asyncio>=0.25,<2"]
 
 [tool.hatch.build.targets.wheel]
-packages = ["extraction"]
+packages = ["extraction", "query"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
