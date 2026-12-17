@@ -34,7 +34,26 @@ export YUNWU_API_KEY="实际 API Key"
 
 DeepEval Judge 仅使用本地结果和现有 `LLM_*` 配置，不需要额外的观测服务配置。
 
-NCBI 查询使用的邮箱、API key 和并发参数仍在 `settings.py` 中配置。
+NCBI 查询使用的邮箱和 API key 通过环境变量配置，并发参数仍在 `settings.py` 中配置。
+
+### NCBI 配置与敏感信息
+
+`NCBI_API_KEY` 和 `NCBI_EMAIL` 不写入代码、README、提交信息或 GitHub。运行
+需要访问 NCBI 的命令前，在当前 shell 或服务器的安全凭据管理器中设置环境变量：
+
+```bash
+export NCBI_EMAIL="your-email@example.org"
+export NCBI_API_KEY="your-ncbi-api-key"  # 可选；没有 key 时使用较低请求速率
+```
+
+其中 `NCBI_EMAIL` 应填写运行者用于 NCBI 请求的联系邮箱；`NCBI_API_KEY` 是可选的，
+只用于提高请求速率。`settings.py` 只从环境变量读取这两个值，默认均为空，不包含
+个人邮箱或 API key。不要把真实值写入 `.env` 后提交；项目的 `.gitignore` 已忽略
+`.env` 和 `.env.*`（保留可提交的 `.env.example`）。
+
+如果某个 API key 曾经进入 Git 提交历史或推送到远程仓库，即使当前文件已经删除，
+也不能认为它仍然安全：应先在 NCBI 撤销并重新生成该 key，再使用 Git 历史清理工具
+移除历史中的敏感值。历史重写会改变提交哈希，需在确认没有协作者依赖后再强制推送。
 
 ## 项目数据结构
 
@@ -81,7 +100,7 @@ PMCID/OA 信息查询
 ```bash
 cd /gpfs/hybrid/zzh/work/GEO/v5/cellcurator
 
-export PMC_BROWSER_PATH=/gpfs/hybrid/zzh/tools/playwright-browsers/chromium-1259/chrome-linux64/chrome
+export PMC_BROWSER_PATH=/path/to/chrome-linux64/chrome
 export PMC_BROWSER_HEADLESS=1
 
 bash query/paper_access/download_paper_attachments.sh \

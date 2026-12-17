@@ -1,10 +1,12 @@
 import os
 
 
-# Keep credentials out of the repository. Set NCBI_API_KEY in the shell when
-# a higher NCBI request rate is needed; the clients also work without it.
+# Keep credentials and identifying contact information out of the repository.
+# NCBI_API_KEY is optional; set it only in the runtime environment when a
+# higher NCBI request rate is needed. NCBI_EMAIL should be set to the operator's
+# contact address before making NCBI requests.
 NCBI_API_KEY = os.getenv("NCBI_API_KEY", "")
-NCBI_EMAIL = os.getenv("NCBI_EMAIL", "zhouzihong3239@gmail.com")
+NCBI_EMAIL = os.getenv("NCBI_EMAIL", "")
 
 
 # gse_cache = Path(__file__).parent.parent / "test" / "gse_cache.json"
